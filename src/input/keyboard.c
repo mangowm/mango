@@ -785,6 +785,9 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 					   workspace_overview_is_active_on(server.selected_monitor);
 	bool wsov_intercepts_keyboard = wsov_active && !server.exclusive_focus;
 
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+		server.input_serial++;
+
 	wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
 
 	// In overcircle mode, releasing the mode key exits overview.
