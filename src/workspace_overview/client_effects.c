@@ -1,4 +1,4 @@
-#include "mango/workspace_overview/live_effects.h"
+#include "mango/workspace_overview/client_effects.h"
 
 #ifdef MANGO_WORKSPACE_OVERVIEW_SCENEFX
 
@@ -10,10 +10,6 @@
 #include <scenefx/types/wlr_scene.h>
 #include <stdlib.h>
 #include <string.h>
-
-struct wsov_background_effects {
-	struct wlr_scene_blur *blur;
-};
 
 struct wsov_live_effects {
 	Client *client;
@@ -31,45 +27,6 @@ struct wsov_live_effects {
 	struct fx_corner_radii corners;
 	float color[4];
 };
-
-struct wsov_background_effects *
-wsov_background_effects_create(struct wlr_scene_tree *parent, int width,
-							   int height) {
-	if (!parent || !config.blur)
-		return NULL;
-
-	struct wsov_background_effects *effects = calloc(1, sizeof(*effects));
-	if (!effects)
-		return NULL;
-	effects->blur = wlr_scene_blur_create(parent, width, height);
-	if (!effects->blur) {
-		free(effects);
-		return NULL;
-	}
-
-	/*
-	 * The wsov background is always directly above the wallpaper backdrop, so
-	 * it can always use the optimized blur cache.
-	 */
-	wlr_scene_blur_set_should_only_blur_bottom_layer(effects->blur, true);
-	wlr_scene_blur_set_strength(effects->blur, 1.0f);
-	wlr_scene_blur_set_alpha(effects->blur, 1.0f);
-	return effects;
-}
-
-void wsov_background_effects_update(struct wsov_background_effects *effects,
-									int width, int height) {
-	if (effects && effects->blur)
-		wlr_scene_blur_set_size(effects->blur, width, height);
-}
-
-void wsov_background_effects_destroy(struct wsov_background_effects *effects) {
-	if (!effects)
-		return;
-	if (effects->blur)
-		wlr_scene_node_destroy(&effects->blur->node);
-	free(effects);
-}
 
 static struct fx_corner_radii wsov_scale_corners(struct fx_corner_radii corners,
 												 double scale) {
@@ -99,8 +56,7 @@ static bool wsov_client_has_shadow(const Client *client) {
 static bool wsov_corners_equal(struct fx_corner_radii a,
 							   struct fx_corner_radii b) {
 	return a.top_left == b.top_left && a.top_right == b.top_right &&
-		   a.bottom_right == b.bottom_right &&
-		   a.bottom_left == b.bottom_left;
+		   a.bottom_right == b.bottom_right && a.bottom_left == b.bottom_left;
 }
 
 static bool wsov_live_effects_layout_unchanged(
@@ -119,17 +75,18 @@ static bool wsov_live_effects_layout_unchanged(
 		   wlr_box_equal(&effects->monitor_clip, monitor_clip) &&
 		   effects->scale == scale &&
 		   effects->border_width == effects->client->bw &&
-		   effects->has_shadow == has_shadow &&
-		   effects->has_blur == has_blur &&
+		   effects->has_shadow == has_shadow && effects->has_blur == has_blur &&
 		   wsov_corners_equal(effects->corners, corners) &&
 		   memcmp(effects->color, color, sizeof(effects->color)) == 0;
 }
 
-static void wsov_live_effects_cache_layout(
-	struct wsov_live_effects *effects, const struct wlr_box *window_box,
-	const struct wlr_box *monitor_clip, double scale,
-	struct fx_corner_radii corners, bool has_shadow, bool has_blur,
-	const float color[4]) {
+static void wsov_live_effects_cache_layout(struct wsov_live_effects *effects,
+										   const struct wlr_box *window_box,
+										   const struct wlr_box *monitor_clip,
+										   double scale,
+										   struct fx_corner_radii corners,
+										   bool has_shadow, bool has_blur,
+										   const float color[4]) {
 	effects->layout_valid = true;
 	effects->layout_hidden = !window_box || !monitor_clip;
 	if (effects->layout_hidden)
@@ -187,9 +144,10 @@ void wsov_live_effects_apply_surface(struct wsov_live_effects *effects,
 		buffer, wsov_live_client_corners(effects->client, scale));
 }
 
-static void wsov_live_effects_update_impl(
-	struct wsov_live_effects *effects, const struct wlr_box *window_box,
-	const struct wlr_box *monitor_clip, double scale) {
+static void wsov_live_effects_update_impl(struct wsov_live_effects *effects,
+										  const struct wlr_box *window_box,
+										  const struct wlr_box *monitor_clip,
+										  double scale) {
 	if (!effects)
 		return;
 	if (effects->shadow)
@@ -336,9 +294,9 @@ void wsov_live_effects_update(struct wsov_live_effects *effects,
 	bool has_shadow = wsov_client_has_shadow(effects->client);
 	bool has_blur = config.blur && !effects->client->no_blur;
 	const float *color = get_border_color(effects->client);
-	if (wsov_live_effects_layout_unchanged(
-			effects, window_box, monitor_clip, scale, corners, has_shadow,
-			has_blur, color))
+	if (wsov_live_effects_layout_unchanged(effects, window_box, monitor_clip,
+										   scale, corners, has_shadow, has_blur,
+										   color))
 		return;
 	wsov_live_effects_update_impl(effects, window_box, monitor_clip, scale);
 	wsov_live_effects_cache_layout(effects, window_box, monitor_clip, scale,
@@ -359,60 +317,16 @@ void wsov_live_effects_destroy(struct wsov_live_effects *effects) {
 
 #else
 
-#include "mango/common/util.h"
-#include "mango/manage/client.h"
-#include <math.h>
-#include <stdlib.h>
-#include <wlr/types/wlr_scene.h>
-
-struct wsov_background_effects *
-wsov_background_effects_create(struct wlr_scene_tree *parent, int width,
-							   int height) {
+struct wsov_live_effects *
+wsov_live_effects_create(struct wlr_scene_tree *parent, struct Client *client) {
 	(void)parent;
-	(void)width;
-	(void)height;
+	(void)client;
 	return NULL;
 }
 
-void wsov_background_effects_update(struct wsov_background_effects *effects,
-									int width, int height) {
-	(void)effects;
-	(void)width;
-	(void)height;
-}
-
-void wsov_background_effects_destroy(struct wsov_background_effects *effects) {
-	(void)effects;
-}
-
-struct wsov_live_effects {
-	Client *client;
-	struct wlr_scene_rect *border[4];
-};
-
-struct wsov_live_effects *
-wsov_live_effects_create(struct wlr_scene_tree *parent, struct Client *client) {
-	if (!parent || !client)
-		return NULL;
-
-	struct wsov_live_effects *effects = calloc(1, sizeof(*effects));
-	if (!effects)
-		return NULL;
-	effects->client = client;
-	for (int i = 0; i < 4; i++) {
-		effects->border[i] =
-			wlr_scene_rect_create(parent, 0, 0, get_border_color(client));
-		if (!effects->border[i]) {
-			wsov_live_effects_destroy(effects);
-			return NULL;
-		}
-		wlr_scene_node_set_enabled(&effects->border[i]->node, false);
-	}
-	return effects;
-}
-
 bool wsov_live_effects_has_border(struct wsov_live_effects *effects) {
-	return effects != NULL;
+	(void)effects;
+	return false;
 }
 
 void wsov_live_effects_apply_surface(struct wsov_live_effects *effects,
@@ -427,53 +341,14 @@ void wsov_live_effects_update(struct wsov_live_effects *effects,
 							  const struct wlr_box *window_box,
 							  const struct wlr_box *monitor_clip,
 							  double scale) {
-	if (!effects)
-		return;
-	for (int i = 0; i < 4; i++)
-		wlr_scene_node_set_enabled(&effects->border[i]->node, false);
-	if (!window_box || !monitor_clip || window_box->width <= 0 ||
-		window_box->height <= 0 || monitor_clip->width <= 0 ||
-		monitor_clip->height <= 0 || !isfinite(scale) || scale <= 0.0)
-		return;
-
-	struct wlr_box box;
-	if (!wlr_box_intersection(&box, window_box, monitor_clip) ||
-		box.width <= 0 || box.height <= 0)
-		return;
-
-	int border = MANGO_MAX(1, (int)lround(effects->client->bw * scale));
-	if (border > box.width / 2)
-		border = box.width / 2;
-	if (border > box.height / 2)
-		border = box.height / 2;
-	if (border <= 0)
-		return;
-
-	const float *color = get_border_color(effects->client);
-	struct wlr_box rects[4] = {
-		{box.x, box.y, box.width, border},
-		{box.x, box.y + box.height - border, box.width, border},
-		{box.x, box.y, border, box.height},
-		{box.x + box.width - border, box.y, border, box.height},
-	};
-	for (int i = 0; i < 4; i++) {
-		wlr_scene_node_set_position(&effects->border[i]->node, rects[i].x,
-									rects[i].y);
-		wlr_scene_rect_set_size(effects->border[i], rects[i].width,
-								rects[i].height);
-		wlr_scene_rect_set_color(effects->border[i], color);
-		wlr_scene_node_set_enabled(&effects->border[i]->node, true);
-	}
+	(void)effects;
+	(void)window_box;
+	(void)monitor_clip;
+	(void)scale;
 }
 
 void wsov_live_effects_destroy(struct wsov_live_effects *effects) {
-	if (!effects)
-		return;
-	for (int i = 0; i < 4; i++) {
-		if (effects->border[i])
-			wlr_scene_node_destroy(&effects->border[i]->node);
-	}
-	free(effects);
+	(void)effects;
 }
 
 #endif
