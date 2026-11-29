@@ -156,22 +156,38 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 	if (!source_item)
 		return false;
 
-	/* Keep the window's original aspect ratio with a fixed preview height. */
-	int height = 300;
-	int source_width = source_item->workspace_geom.width > 0
-						   ? source_item->workspace_geom.width
-						   : source_item->box.width;
-	int source_height = source_item->workspace_geom.height > 0
-							? source_item->workspace_geom.height
-							: source_item->box.height;
-	if (source_width <= 0 || source_height <= 0)
-		return false;
-	int width = MANGO_MAX(
-		1, (int)lround((double)height * source_width / source_height));
 	int cursor_x_local = (int)lround(cursor_x - wsov.mon->m.x);
 	int cursor_y_local = (int)lround(cursor_y - wsov.mon->m.y);
-	int x = cursor_x_local - width / 2;
-	int y = cursor_y_local - height / 2;
+	int width;
+	int height;
+	int x;
+	int y;
+	if (source_item->client->isfloating) {
+		struct wlr_box source_box = wsov_item_display_box(source, source_item);
+		width = MANGO_MAX(1, source_box.width);
+		height = MANGO_MAX(1, source_box.height);
+		wsov.drag_grab_x = MANGO_MAX(0, MANGO_MIN(width - 1, wsov.drag_grab_x));
+		wsov.drag_grab_y =
+			MANGO_MAX(0, MANGO_MIN(height - 1, wsov.drag_grab_y));
+		x = cursor_x_local - wsov.drag_grab_x;
+		y = cursor_y_local - wsov.drag_grab_y;
+	} else {
+		height = 300;
+		int source_width = source_item->workspace_geom.width > 0
+							   ? source_item->workspace_geom.width
+							   : source_item->box.width;
+		int source_height = source_item->workspace_geom.height > 0
+								? source_item->workspace_geom.height
+								: source_item->box.height;
+		if (source_width <= 0 || source_height <= 0)
+			return false;
+		width = MANGO_MAX(
+			1, (int)lround((double)height * source_width / source_height));
+		wsov.drag_grab_x = width / 2;
+		wsov.drag_grab_y = height / 2;
+		x = cursor_x_local - wsov.drag_grab_x;
+		y = cursor_y_local - wsov.drag_grab_y;
+	}
 
 	struct wlr_scene_tree *tree = wlr_scene_tree_create(wsov.root);
 	if (!tree)
@@ -186,8 +202,6 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 	wsov.drag_preview_y = y;
 	wsov.drag_width = width;
 	wsov.drag_height = height;
-	wsov.drag_grab_x = width / 2;
-	wsov.drag_grab_y = height / 2;
 	wsov.moved = true;
 	wsov_layout_live_projection();
 	return true;
@@ -385,7 +399,7 @@ void wsov_place_floating(Client *c, struct wsov_cell *cell) {
 		   (ResizeOpts){.interact = 0, .skip_animation = true});
 }
 
-static void wsov_set_drop_animation_origin(Client *c) {
+static void wsov_set_drop_animation_geometry(Client *c, bool use_origin) {
 	if (!c || !wsov.mon)
 		return;
 	struct wlr_box origin = {
@@ -394,6 +408,7 @@ static void wsov_set_drop_animation_origin(Client *c) {
 		.width = MANGO_MAX(1, wsov.drag_width),
 		.height = MANGO_MAX(1, wsov.drag_height),
 	};
+	struct wlr_box target = use_origin ? origin : c->geom;
 	c->animation.running = false;
 	c->animation.should_animate = false;
 	c->animation.tagining = false;
@@ -402,8 +417,8 @@ static void wsov_set_drop_animation_origin(Client *c) {
 	c->animation.action = MOVE;
 	c->is_pending_open_animation = false;
 	c->animation.current = c->current = c->pending = c->animainit_geom =
-		c->animation.initial = origin;
-	wlr_scene_node_set_position(&c->scene->node, origin.x, origin.y);
+		c->animation.initial = target;
+	wlr_scene_node_set_position(&c->scene->node, target.x, target.y);
 }
 
 void wsov_finish_drop(double x, double y) {
@@ -461,7 +476,7 @@ void wsov_finish_drop(double x, double y) {
 			wsov_place_floating(c, current_target);
 	}
 
-	wsov_set_drop_animation_origin(c);
+	wsov_set_drop_animation_geometry(c, !was_floating);
 	client_focus(c, 1);
 	arrange(wsov.mon, false, false);
 	wsov_destroy_drag_live();
