@@ -1,4 +1,5 @@
 #include "mango/workspace_overview/workspace_overview_internal.h"
+#include <wlr/types/wlr_alpha_modifier_v1.h>
 
 struct wsov_surface_render_data {
 	struct wlr_render_pass *pass;
@@ -860,6 +861,13 @@ static void wsov_render_drag_surface(struct wlr_surface *surface, int sx,
 
 	float alpha = CLAMP_FLOAT(
 		drag->item->client->opacity_animation.current_opacity, 0.0, 1.0);
+	const struct wlr_alpha_modifier_surface_v1_state *alpha_state =
+		wlr_alpha_modifier_v1_get_surface_state(surface);
+	if (alpha_state) {
+		alpha *= (float)alpha_state->multiplier / (float)UINT32_MAX;
+	}
+	struct wlr_linux_drm_syncobj_surface_v1_state *syncobj =
+		wlr_linux_drm_syncobj_v1_get_surface_state(surface);
 	wlr_render_pass_add_texture(
 		drag->pass, &(struct wlr_render_texture_options){
 						.texture = texture,
@@ -870,6 +878,9 @@ static void wsov_render_drag_surface(struct wlr_surface *surface, int sx,
 						.transform = surface->current.transform,
 						.filter_mode = WLR_SCALE_FILTER_BILINEAR,
 						.blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+						.wait_timeline =
+							syncobj ? syncobj->acquire_timeline : NULL,
+						.wait_point = syncobj ? syncobj->acquire_point : 0,
 					});
 }
 
