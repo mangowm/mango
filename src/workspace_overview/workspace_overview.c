@@ -254,8 +254,6 @@ void wsov_finalize_close(uint32_t focus_tag) {
 	wsov_cancel_drag();
 	wsov.closing = true;
 	m->is_ws_overview = false;
-	if (m->workspace_overview == state)
-		m->workspace_overview = NULL;
 
 	wsov_detach_frame_listener();
 	wlr_seat_pointer_clear_focus(server.seat);
@@ -298,6 +296,8 @@ void wsov_finalize_close(uint32_t focus_tag) {
 			wlr_scene_node_set_enabled(&fadeout->scene->node, true);
 		}
 	}
+	if (m->workspace_overview == state)
+		m->workspace_overview = NULL;
 	if (wsov_current == state)
 		wsov_current = NULL;
 	state->destroy_idle =
