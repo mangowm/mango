@@ -172,8 +172,12 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 		x = cursor_x_local - wsov.drag_grab_x;
 		y = cursor_y_local - wsov.drag_grab_y;
 	} else {
-		struct wlr_box source_box = wsov_cell_layout_box(source);
-		height = MANGO_MAX(1, source_box.height / 2);
+		struct wlr_box source_cell_box = wsov_cell_layout_box(source);
+		struct wlr_box source_display_box =
+			wsov_item_display_box(source, source_item);
+		int preview_max_height = MANGO_MAX(1, source_cell_box.height / 2);
+		height = MANGO_MIN(MANGO_MAX(1, source_display_box.height),
+						   preview_max_height);
 		int source_width = source_item->workspace_geom.width > 0
 							   ? source_item->workspace_geom.width
 							   : source_item->box.width;
