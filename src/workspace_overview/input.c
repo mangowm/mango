@@ -121,12 +121,12 @@ void workspace_overview_handle_motion(double x, double y) {
 	double dy = y - wsov.drag_start_y;
 	int32_t drag_threshold = config.workspace_overview_drag_threshold;
 	if (!wsov.moved && dx * dx + dy * dy >= drag_threshold * drag_threshold) {
-		wsov.moved = true;
 		if (!server.cursor_hidden)
 			wlr_cursor_set_xcursor(server.cursor, server.cursor_manager,
 								   "grabbing");
 		if (wsov.has_drag_client) {
 			struct wsov_cell *source = wsov_cell_for_tag(wsov.source_tag);
+			bool started = false;
 			if (source) {
 				struct wsov_item *item = NULL;
 				for (int i = 0; i < source->item_count; i++) {
@@ -136,40 +136,35 @@ void workspace_overview_handle_motion(double x, double y) {
 					}
 				}
 				if (item) {
-					wsov_create_drag_buffer(item);
-					wsov_begin_drag_floating(item->client);
-					uint32_t tags = wsov_client_tags(item->client) |
-									wsov_tag_bit(wsov.source_tag);
-					wsov_refresh_workspace_tags(tags);
+					started = wsov_begin_drag_live(item, x, y);
 				}
 			}
+			if (started) {
+				Client *drag_client = wsov.drag_client;
+				wsov_begin_drag_floating(drag_client);
+				uint32_t tags = wsov_client_tags(drag_client) |
+								wsov_tag_bit(wsov.source_tag);
+				wsov_refresh_workspace_tags(tags);
+			} else {
+				wsov.moved = false;
+			}
+		} else {
+			wsov.moved = true;
 		}
 	}
 
 	if (!wsov.moved)
 		return;
 
-	if (wsov.drag_buffer) {
-		int source_width = MANGO_MAX(1, wsov.drag_source_width);
-		int source_height = MANGO_MAX(1, wsov.drag_source_height);
-		int window_height =
-			MANGO_MAX(1, wsov.drag_height - wsov.drag_bar_height);
-		int grab_x = (int)lround((double)wsov.drag_grab_x * wsov.drag_width /
-								 source_width);
-		int grab_y = (int)lround((double)wsov.drag_grab_y * window_height /
-								 source_height);
-		wsov.drag_preview_x = (int)lround(x - wsov.mon->m.x) - grab_x;
-		wsov.drag_preview_y =
-			(int)lround(y - wsov.mon->m.y) - wsov.drag_bar_height - grab_y;
-		wlr_scene_node_set_enabled(&wsov.drag_buffer->node, true);
-		wlr_scene_node_set_position(&wsov.drag_buffer->node,
-									wsov.drag_preview_x, wsov.drag_preview_y);
-		wlr_scene_buffer_set_dest_size(wsov.drag_buffer, wsov.drag_width,
-									   wsov.drag_height);
-		wlr_scene_buffer_set_source_box(wsov.drag_buffer, NULL);
+	if (wsov.has_drag_client && wsov.drag_tree) {
+		wsov.drag_preview_x = (int)lround(x - wsov.mon->m.x) - wsov.drag_grab_x;
+		wsov.drag_preview_y = (int)lround(y - wsov.mon->m.y) - wsov.drag_grab_y;
+		wsov_layout_live_projection();
 	}
 	wsov_update_drag_scroll(x, y);
 	wsov_update_drop_indicator(x, y);
+	if (wsov.has_drag_client && wsov.drag_tree)
+		wsov_layout_live_projection();
 	wlr_output_schedule_frame(wsov.mon->wlr_output);
 }
 
