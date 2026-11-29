@@ -39,6 +39,32 @@ bool workspace_overview_handle_key(uint32_t sym) {
 	}
 }
 
+static bool wsov_cell_uses_scroller(const struct wsov_cell *cell) {
+	if (!cell || !wsov.mon || !wsov.mon->pertag)
+		return false;
+	const Layout *layout = wsov.mon->pertag->ltidxs[cell->tag];
+	return layout &&
+		   (layout->id == SCROLLER || layout->id == VERTICAL_SCROLLER);
+}
+
+static bool wsov_item_scroller_overflow(const struct wsov_cell *cell,
+										const struct wsov_item *item) {
+	if (!cell || !item || !item->client || item->is_snapshot ||
+		wsov.layout != WORKSPACE_OVERVIEW_SCROLL ||
+		!wsov_cell_uses_scroller(cell) || !ISSCROLLTILED(item->client))
+		return false;
+
+	struct wlr_box item_box = wsov_item_display_box(cell, item);
+	struct wlr_box workspace = wsov_cell_layout_box(cell);
+	if (wsov_scrolls_horizontally())
+		workspace.x -= (int)lround(wsov.scroll_offset);
+	else if (wsov_scrolls_vertically())
+		workspace.y -= (int)lround(wsov.scroll_offset);
+	return item_box.x < workspace.x || item_box.y < workspace.y ||
+		   item_box.x + item_box.width > workspace.x + workspace.width ||
+		   item_box.y + item_box.height > workspace.y + workspace.height;
+}
+
 void wsov_sloppy_focus_at(double x, double y) {
 	if (!config.sloppyfocus || wsov.pressed || wsov.closing || !wsov.mon)
 		return;
@@ -50,13 +76,33 @@ void wsov_sloppy_focus_at(double x, double y) {
 
 	Client *focus = item->client;
 	Client *previous = wsov.mon->sel;
-	if (focus == previous && focus->isfocusing)
+	bool scroller_overflow = wsov_item_scroller_overflow(cell, item);
+
+	/*
+	 * Mirror the regular scroller's edge focus lock inside workspace cells.
+	 * Once an overflowing scroller client has focus, moving through other
+	 * overflowing clients must not retarget focus. Returning to a contained
+	 * client releases the lock so the next edge crossing can focus again.
+	 */
+	if (!scroller_overflow)
+		wsov.scroller_focus_lock = false;
+	if (wsov.scroller_focus_lock && scroller_overflow)
 		return;
 
-	client_focus(focus, 0);
-	wsov_render_selection_clients(previous, focus);
-	wsov_update_styles();
-	wlr_output_schedule_frame(wsov.mon->wlr_output);
+	/*
+	 * edge_scroller_pointer_focus controls whether an edge scroller client
+	 * can receive focus. The regular mode's speed threshold is intentionally
+	 * not part of the workspace overview lock.
+	 */
+	bool allow_focus = !scroller_overflow || config.edge_scroller_pointer_focus;
+	if (allow_focus && !(focus == previous && focus->isfocusing)) {
+		client_focus(focus, 0);
+		wsov_render_selection_clients(previous, focus);
+		wsov_update_styles();
+		wlr_output_schedule_frame(wsov.mon->wlr_output);
+	}
+	if (scroller_overflow && focus == wsov.mon->sel)
+		wsov.scroller_focus_lock = true;
 }
 
 void workspace_overview_handle_motion(double x, double y) {
