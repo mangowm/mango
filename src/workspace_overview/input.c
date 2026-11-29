@@ -115,9 +115,12 @@ void workspace_overview_handle_motion(double x, double y) {
 		wsov.drag_preview_x = (int)lround(x - wsov.mon->m.x) - grab_x;
 		wsov.drag_preview_y =
 			(int)lround(y - wsov.mon->m.y) - wsov.drag_bar_height - grab_y;
-		wsov_place_buffer_clipped(wsov.drag_buffer, NULL, wsov.drag_preview_x,
-								  wsov.drag_preview_y, wsov.drag_width,
-								  wsov.drag_height);
+		wlr_scene_node_set_enabled(&wsov.drag_buffer->node, true);
+		wlr_scene_node_set_position(&wsov.drag_buffer->node,
+									wsov.drag_preview_x, wsov.drag_preview_y);
+		wlr_scene_buffer_set_dest_size(wsov.drag_buffer, wsov.drag_width,
+									   wsov.drag_height);
+		wlr_scene_buffer_set_source_box(wsov.drag_buffer, NULL);
 	}
 	wsov_update_drag_scroll(x, y);
 	wsov_update_drop_indicator(x, y);

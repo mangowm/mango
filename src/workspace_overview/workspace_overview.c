@@ -2,53 +2,6 @@
 
 struct wsov_state wsov;
 
-#ifdef MANGO_WORKSPACE_OVERVIEW_SCENEFX
-
-struct wsov_background_effects {
-	struct wlr_scene_blur *blur;
-};
-
-struct wsov_background_effects *
-wsov_background_effects_create(struct wlr_scene_tree *parent, int width,
-							   int height) {
-	if (!parent || !config.blur)
-		return NULL;
-
-	struct wsov_background_effects *effects = calloc(1, sizeof(*effects));
-	if (!effects)
-		return NULL;
-	effects->blur = wlr_scene_blur_create(parent, width, height);
-	if (!effects->blur) {
-		free(effects);
-		return NULL;
-	}
-
-	/*
-	 * The wsov background is always directly above the wallpaper backdrop, so
-	 * it can always use the optimized blur cache.
-	 */
-	wlr_scene_blur_set_should_only_blur_bottom_layer(effects->blur, true);
-	wlr_scene_blur_set_strength(effects->blur, 1.0f);
-	wlr_scene_blur_set_alpha(effects->blur, 1.0f);
-	return effects;
-}
-
-void wsov_background_effects_update(struct wsov_background_effects *effects,
-									int width, int height) {
-	if (effects && effects->blur)
-		wlr_scene_blur_set_size(effects->blur, width, height);
-}
-
-void wsov_background_effects_destroy(struct wsov_background_effects *effects) {
-	if (!effects)
-		return;
-	if (effects->blur)
-		wlr_scene_node_destroy(&effects->blur->node);
-	free(effects);
-}
-
-#else
-
 struct wsov_background_effects *
 wsov_background_effects_create(struct wlr_scene_tree *parent, int width,
 							   int height) {
@@ -68,8 +21,6 @@ void wsov_background_effects_update(struct wsov_background_effects *effects,
 void wsov_background_effects_destroy(struct wsov_background_effects *effects) {
 	(void)effects;
 }
-
-#endif
 
 void wsov_flush_rebuild(void *data) {
 	(void)data;

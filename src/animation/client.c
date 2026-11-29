@@ -400,21 +400,6 @@ void scene_buffer_apply_effect(struct wlr_scene_buffer *buffer, int32_t sx,
 	wlr_scene_node_set_enabled(&buffer->node, true);
 }
 
-static void scene_buffer_apply_corner_radii(struct wlr_scene_buffer *buffer,
-											int32_t sx, int32_t sy,
-											void *data) {
-	(void)sx;
-	(void)sy;
-	struct wlr_scene_surface *scene_surface =
-		wlr_scene_surface_try_from_buffer(buffer);
-	if (!scene_surface ||
-		wlr_xdg_popup_try_from_wlr_surface(scene_surface->surface) != NULL)
-		return;
-
-	wlr_scene_buffer_set_corner_radii(buffer,
-									  *(struct fx_corner_radii *)data);
-}
-
 void buffer_set_effect(Client *c, BufferData data,
 					   const struct wlr_box *window_clip) {
 	if (!c || c->iskilling)
@@ -435,9 +420,6 @@ void buffer_set_effect(Client *c, BufferData data,
 	 * tree path below, which would reset its source_box and dest_size.
 	 */
 	if (client_is_x11(c)) {
-		wlr_scene_node_for_each_buffer(&c->scene_surface->node,
-									   scene_buffer_apply_corner_radii,
-									   &data.corner_location);
 		return;
 	}
 #endif
@@ -486,9 +468,6 @@ void buffer_set_effect(Client *c, BufferData data,
 		}
 
 		client_apply_surface_clip(c, &visible);
-		wlr_scene_node_for_each_buffer(&c->scene_surface->node,
-									   scene_buffer_apply_corner_radii,
-									   &data.corner_location);
 		return;
 	}
 
