@@ -169,7 +169,8 @@ bool wsov_create_drag_buffer(struct wsov_item *item) {
 	};
 	struct wsov_render_resources resources = {0};
 	resources.target = buffer;
-	wsov_render_client(pass, &drag_cell, &drag_item, &resources, output_scale);
+	wsov_render_client_unclipped(pass, &drag_cell, &drag_item, &resources,
+								 output_scale);
 	if (bar_height > 0) {
 		pixman_region32_t clip;
 		int scaled_bar_height = (int)lround(bar_height * output_scale);
@@ -406,6 +407,27 @@ void wsov_place_floating(Client *c, struct wsov_cell *cell) {
 		   (ResizeOpts){.interact = 0, .skip_animation = true});
 }
 
+static void wsov_set_drop_animation_origin(Client *c) {
+	if (!c || !wsov.mon)
+		return;
+	struct wlr_box origin = {
+		.x = wsov.mon->m.x + wsov.drag_preview_x,
+		.y = wsov.mon->m.y + wsov.drag_preview_y + wsov.drag_bar_height,
+		.width = MANGO_MAX(1, wsov.drag_width),
+		.height = MANGO_MAX(1, wsov.drag_height - wsov.drag_bar_height),
+	};
+	c->animation.running = false;
+	c->animation.should_animate = false;
+	c->animation.tagining = false;
+	c->animation.tagouting = false;
+	c->animation.overining = false;
+	c->animation.action = MOVE;
+	c->is_pending_open_animation = false;
+	c->animation.current = c->current = c->pending = c->animainit_geom =
+		c->animation.initial = origin;
+	wlr_scene_node_set_position(&c->scene->node, origin.x, origin.y);
+}
+
 void wsov_finish_drop(double x, double y) {
 	Client *c = wsov.drag_client;
 	struct wsov_cell *target = wsov_drop_cell_at(x, y);
@@ -452,6 +474,7 @@ void wsov_finish_drop(double x, double y) {
 	}
 
 	wsov_restore_drag_floating();
+	wsov_set_drop_animation_origin(c);
 	client_focus(c, 1);
 	arrange(wsov.mon, false, false);
 

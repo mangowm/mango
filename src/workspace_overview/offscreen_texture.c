@@ -788,6 +788,166 @@ void wsov_render_client(struct wlr_render_pass *pass, struct wsov_cell *cell,
 	pixman_region32_fini(&clip);
 }
 
+struct wsov_drag_surface_data {
+	struct wlr_render_pass *pass;
+	struct wsov_render_resources *resources;
+	struct wsov_item *item;
+	struct wlr_box content_box;
+	struct wlr_box client_clip;
+	pixman_region32_t *render_clip;
+	double scale_x;
+	double scale_y;
+};
+
+static void wsov_render_drag_surface(struct wlr_surface *surface, int sx,
+									 int sy, void *data) {
+	struct wsov_drag_surface_data *drag = data;
+	if (!surface || !surface->buffer || surface->current.width <= 0 ||
+		surface->current.height <= 0) {
+		return;
+	}
+
+	struct wlr_client_buffer *client_buffer = surface->buffer;
+	struct wlr_texture *texture = client_buffer ? client_buffer->texture : NULL;
+	bool owned = false;
+	if (!texture) {
+		texture =
+			wlr_texture_from_buffer(server.renderer, &surface->buffer->base);
+		owned = true;
+	}
+	if (!texture)
+		return;
+	if (!wsov_retain_texture(drag->resources, texture, owned)) {
+		if (owned)
+			wlr_texture_destroy(texture);
+		return;
+	}
+
+	struct wlr_box surface_bounds = {
+		.x = sx,
+		.y = sy,
+		.width = surface->current.width,
+		.height = surface->current.height,
+	};
+	struct wlr_box visible;
+	if (!wlr_box_intersection(&visible, &surface_bounds, &drag->client_clip))
+		return;
+
+	struct wlr_fbox surface_box = {
+		.x = visible.x - sx,
+		.y = visible.y - sy,
+		.width = visible.width,
+		.height = visible.height,
+	};
+	struct wlr_fbox src;
+	client_surface_get_source_box(surface, &surface_box, &src);
+	struct wlr_box dst = {
+		.x = drag->content_box.x +
+			 (int)lround((visible.x - drag->client_clip.x) * drag->scale_x),
+		.y = drag->content_box.y +
+			 (int)lround((visible.y - drag->client_clip.y) * drag->scale_y),
+		.width = MANGO_MAX(1, (int)lround(visible.width * drag->scale_x)),
+		.height = MANGO_MAX(1, (int)lround(visible.height * drag->scale_y)),
+	};
+	struct wlr_box dst_in_content;
+	if (!wlr_box_intersection(&dst_in_content, &dst, &drag->content_box))
+		return;
+
+	src.x += src.width * (dst_in_content.x - dst.x) / dst.width;
+	src.y += src.height * (dst_in_content.y - dst.y) / dst.height;
+	src.width *= (double)dst_in_content.width / dst.width;
+	src.height *= (double)dst_in_content.height / dst.height;
+
+	float alpha = CLAMP_FLOAT(
+		drag->item->client->opacity_animation.current_opacity, 0.0, 1.0);
+	wlr_render_pass_add_texture(
+		drag->pass, &(struct wlr_render_texture_options){
+						.texture = texture,
+						.src_box = src,
+						.dst_box = dst_in_content,
+						.alpha = &alpha,
+						.clip = drag->render_clip,
+						.transform = surface->current.transform,
+						.filter_mode = WLR_SCALE_FILTER_BILINEAR,
+						.blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+					});
+}
+
+void wsov_render_client_unclipped(struct wlr_render_pass *pass,
+								  struct wsov_cell *cell,
+								  struct wsov_item *item,
+								  struct wsov_render_resources *resources,
+								  double buffer_scale) {
+	Client *c = item->client;
+	int cell_x = cell->box.x + wsov_border_width();
+	int cell_y = cell->box.y + wsov_border_width();
+	double render_scale_x = item->render_scale_x * buffer_scale;
+	double render_scale_y = item->render_scale_y * buffer_scale;
+	struct wlr_box window_box = {
+		.x = (int)lround((item->box.x - cell_x) * buffer_scale),
+		.y = (int)lround((item->box.y - cell_y) * buffer_scale),
+		.width = (int)lround(item->box.width * buffer_scale),
+		.height = (int)lround(item->box.height * buffer_scale),
+	};
+
+	const float *frame_color =
+		c && c->border ? get_border_color(c) : config.bordercolor;
+	int border_x =
+		MANGO_MAX(1, (int)lround(item->border_width * render_scale_x));
+	int border_y =
+		MANGO_MAX(1, (int)lround(item->border_width * render_scale_y));
+	if (item->border_width <= 0) {
+		border_x = 0;
+		border_y = 0;
+	}
+	wsov_add_rect(pass,
+				  (struct wlr_box){window_box.x, window_box.y, window_box.width,
+								   border_y},
+				  frame_color, WLR_RENDER_BLEND_MODE_NONE);
+	wsov_add_rect(pass,
+				  (struct wlr_box){window_box.x,
+								   window_box.y + window_box.height - border_y,
+								   window_box.width, border_y},
+				  frame_color, WLR_RENDER_BLEND_MODE_NONE);
+	wsov_add_rect(pass,
+				  (struct wlr_box){window_box.x, window_box.y, border_x,
+								   window_box.height},
+				  frame_color, WLR_RENDER_BLEND_MODE_NONE);
+	wsov_add_rect(pass,
+				  (struct wlr_box){window_box.x + window_box.width - border_x,
+								   window_box.y, border_x, window_box.height},
+				  frame_color, WLR_RENDER_BLEND_MODE_NONE);
+
+	struct wlr_box client_clip;
+	wsov_live_client_clip(c, &client_clip);
+	if (client_clip.width <= 0 || client_clip.height <= 0)
+		return;
+
+	struct wlr_box content_box = {
+		.x = window_box.x + border_x,
+		.y = window_box.y + border_y,
+		.width = MANGO_MAX(1, window_box.width - 2 * border_x),
+		.height = MANGO_MAX(1, window_box.height - 2 * border_y),
+	};
+	pixman_region32_t clip;
+	pixman_region32_init_rect(
+		&clip, 0, 0, MANGO_MAX(1, (int)lround(cell->buffer_w * buffer_scale)),
+		MANGO_MAX(1, (int)lround(cell->buffer_h * buffer_scale)));
+	struct wsov_drag_surface_data drag = {
+		.pass = pass,
+		.resources = resources,
+		.item = item,
+		.content_box = content_box,
+		.client_clip = client_clip,
+		.render_clip = &clip,
+		.scale_x = (double)content_box.width / client_clip.width,
+		.scale_y = (double)content_box.height / client_clip.height,
+	};
+	wlr_surface_for_each_surface(client_surface(c), wsov_render_drag_surface,
+								 &drag);
+	pixman_region32_fini(&clip);
+}
+
 void wsov_render_bar_item_at(struct wlr_render_pass *pass,
 							 struct wsov_bar_item *item,
 							 struct wsov_render_resources *resources,

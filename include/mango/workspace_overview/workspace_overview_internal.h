@@ -452,6 +452,11 @@ void wsov_render_client(struct wlr_render_pass *pass, struct wsov_cell *cell,
 						struct wsov_item *item,
 						struct wsov_render_resources *resources,
 						double buffer_scale);
+void wsov_render_client_unclipped(struct wlr_render_pass *pass,
+								  struct wsov_cell *cell,
+								  struct wsov_item *item,
+								  struct wsov_render_resources *resources,
+								  double buffer_scale);
 bool wsov_scene_node_layout_coords(struct wlr_scene_node *node, int *x, int *y);
 void wsov_render_bar_item_at(struct wlr_render_pass *pass,
 							 struct wsov_bar_item *item,

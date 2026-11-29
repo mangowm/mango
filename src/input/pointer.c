@@ -1234,6 +1234,8 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 			pointer_cursor_activity();
 			wlr_idle_notifier_v1_notify_activity(server.idle_notifier,
 												 server.seat);
+			set_selected_monitor(
+				monitor_at_point(server.cursor->x, server.cursor->y));
 			struct wlr_surface *surface = NULL;
 			double sx = 0, sy = 0;
 			if (pointer_wsov_direct_layer_at(server.cursor->x, server.cursor->y,
@@ -1332,14 +1334,11 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 		pointer_cursor_activity();
 		wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
 
-		/* Update selected_monitor (even while dragging a window) */
-		if (config.sloppyfocus) {
-			Monitor *oldmon = server.selected_monitor;
-			set_selected_monitor(
-				monitor_at_point(server.cursor->x, server.cursor->y));
-			if (oldmon != server.selected_monitor)
-				printstatus(IPC_WATCH_MONITOR | IPC_WATCH_ALL_MONITORS);
-		}
+		Monitor *oldmon = server.selected_monitor;
+		set_selected_monitor(
+			monitor_at_point(server.cursor->x, server.cursor->y));
+		if (oldmon != server.selected_monitor)
+			printstatus(IPC_WATCH_MONITOR | IPC_WATCH_ALL_MONITORS);
 	}
 
 	/* Find the client under the pointer and send the event along. */
