@@ -139,9 +139,18 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 	if (!source_item)
 		return false;
 
-	/* The drag preview is always a fixed-size thumbnail. */
-	int width = 300;
+	/* Keep the window's original aspect ratio with a fixed preview height. */
 	int height = 300;
+	int source_width = source_item->workspace_geom.width > 0
+						   ? source_item->workspace_geom.width
+						   : source_item->box.width;
+	int source_height = source_item->workspace_geom.height > 0
+							? source_item->workspace_geom.height
+							: source_item->box.height;
+	if (source_width <= 0 || source_height <= 0)
+		return false;
+	int width = MANGO_MAX(
+		1, (int)lround((double)height * source_width / source_height));
 	int cursor_x_local = (int)lround(cursor_x - wsov.mon->m.x);
 	int cursor_y_local = (int)lround(cursor_y - wsov.mon->m.y);
 	int x = cursor_x_local - width / 2;
