@@ -8,7 +8,7 @@ double wsov_elapsed_ms(const struct timespec *start) {
 }
 
 void wsov_process_frame(void) {
-	if (!workspace_overview_is_active())
+	if (!wsov_is_active())
 		return;
 
 	if (wsov.layers_dirty) {
@@ -102,9 +102,14 @@ void wsov_process_frame(void) {
 }
 
 void wsov_handle_frame(struct wl_listener *listener, void *data) {
+	struct wsov_state *state = wl_container_of(listener, state, frame);
+	struct wsov_state *previous = wsov_current;
+	wsov_current = state;
 	if (wsov.closing)
-		return;
+		goto out;
 	wsov_process_frame();
+out:
+	wsov_leave_state(previous);
 }
 
 void wsov_attach_frame_listener(void) {
@@ -128,8 +133,9 @@ void wsov_detach_frame_listener(void) {
 }
 
 void workspace_overview_prepare_output_frame(Monitor *m) {
-	if (!workspace_overview_is_active())
+	if (!workspace_overview_is_active_on(m))
 		return;
+	struct wsov_state *previous = wsov_enter_state(m);
 	/*
 	 * Live card nodes are shared scene nodes. Any output can commit them, not
 	 * just the monitor showing WSOV, so flush the common clip before every
@@ -139,14 +145,17 @@ void workspace_overview_prepare_output_frame(Monitor *m) {
 	if (wsov.frame_active && (wsov.closing || wsov.animating ||
 							  wsov.layout_animating || wsov.scroll_animating)) {
 		wsov_process_frame();
-		return;
+		goto out;
 	}
 	wsov_flush_live_layout();
+out:
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_commit(Client *c) {
-	if (!workspace_overview_is_active() || c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	uint32_t current_layer = client_target_layer(c);
 	for (int i = 0; i < wsov.cell_count; i++) {
 		struct wsov_cell *cell = &wsov.cells[i];
@@ -179,38 +188,44 @@ void workspace_overview_client_commit(Client *c) {
 		wsov.client_animating = true;
 		wsov_attach_frame_listener();
 	}
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_frame(Client *c) {
-	if (!workspace_overview_is_active() || !c || c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	wsov_mark_live_layout_dirty();
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_layers_changed(LayerSurface *layer) {
 	if (!workspace_overview_is_active_on(layer ? layer->mon : NULL))
 		return;
+	struct wsov_state *previous = wsov_enter_state(layer->mon);
 	wsov_sync_direct_layers();
 	wsov_refresh_layer_preview(layer);
+	wsov_leave_state(previous);
 }
 
 struct wlr_scene_tree *
 workspace_overview_layer_fadeout_parent(LayerSurface *layer) {
 	if (!layer || !layer->layer_surface ||
 		!workspace_overview_is_active_on(layer->mon) ||
-		!wsov.direct_fadeout_tree)
+		!layer->mon->workspace_overview->direct_fadeout_tree)
 		return NULL;
 
 	int32_t layer_index = layer->layer_surface->current.layer;
 	if (layer_index != ZWLR_LAYER_SHELL_V1_LAYER_TOP &&
 		layer_index != ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY)
 		return NULL;
-	return wsov.direct_fadeout_tree;
+	return layer->mon->workspace_overview->direct_fadeout_tree;
 }
 
 void workspace_overview_client_added(Client *c) {
-	if (!workspace_overview_is_active() || !c || c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	if (!client_is_unmanaged(c)) {
 		c->wsov_hidden = true;
 		client_update_visibility(c);
@@ -218,21 +233,23 @@ void workspace_overview_client_added(Client *c) {
 	wlr_seat_pointer_clear_focus(server.seat);
 	wlr_seat_keyboard_notify_clear_focus(server.seat);
 	wsov_refresh_workspace_or_rebuild(wsov_client_tags(c));
-	if (!wsov.closing && workspace_overview_is_active()) {
+	if (workspace_overview_is_active_on(c->mon) && !wsov.closing) {
 		wsov_rebuild_live_projection();
 		wsov_render_tags(wsov_tag_bit(wsov.target_tag));
 	}
-	if (!wsov.closing && workspace_overview_is_active() &&
+	if (workspace_overview_is_active_on(c->mon) && !wsov.closing &&
 		(c->is_pending_open_animation || c->need_output_flush ||
 		 c->animation.running || c->opacity_animation.running)) {
 		wsov.client_animating = true;
 		wsov_attach_frame_listener();
 	}
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_removed(Client *c) {
-	if (!workspace_overview_is_active() || !c || c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	if (c == wsov.close_client)
 		wsov.close_client = NULL;
 	if (c == wsov.drag_client)
@@ -243,41 +260,51 @@ void workspace_overview_client_removed(Client *c) {
 		 * close animation is still running. */
 		for (int i = 0; i < wsov.cell_count; i++)
 			wsov_capture_cell_items(&wsov.cells[i]);
-		return;
+		goto out;
 	}
 	wsov_refresh_workspace_or_rebuild(wsov_client_tags(c));
-	if (!wsov.closing && workspace_overview_is_active()) {
+	if (workspace_overview_is_active_on(c->mon) && !wsov.closing) {
 		wsov_rebuild_live_projection();
 		wsov_render_tags(wsov_tag_bit(wsov.target_tag));
 	}
+out:
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_replaced(Client *old, Client *new) {
-	if (!workspace_overview_is_active() || !old || !new || old == new)
+	if (!old || !new || old == new)
 		return;
+	Monitor *m = new->mon ? new->mon : old->mon;
+	if (!workspace_overview_is_active_on(m))
+		return;
+	struct wsov_state *previous = wsov_enter_state(m);
 	if (wsov.drag_client == old)
 		wsov.drag_client = new;
 	if (wsov.close_client == old)
 		wsov.close_client = new;
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_tags_changed(Client *c) {
-	if (!workspace_overview_is_active() || wsov.closing || !c ||
-		c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon) ||
+		workspace_overview_is_closing_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	uint32_t old_tags = wsov_cell_tags_for_client(c);
 	uint32_t new_tags = wsov_client_tags(c);
 	wsov_refresh_workspace_or_rebuild(old_tags | new_tags);
-	if (!wsov.closing && workspace_overview_is_active()) {
+	if (workspace_overview_is_active_on(c->mon) && !wsov.closing) {
 		wsov_rebuild_live_projection();
 		wsov_render_tags(wsov_tag_bit(wsov.target_tag));
 	}
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_title_changed(Client *c) {
-	if (!workspace_overview_is_active() || wsov.closing || !c ||
-		c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon) ||
+		workspace_overview_is_closing_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 
 	for (int i = 0; i < wsov.cell_count; i++) {
 		struct wsov_cell *cell = &wsov.cells[i];
@@ -287,26 +314,33 @@ void workspace_overview_client_title_changed(Client *c) {
 		wsov_render_cell(cell, wsov_output_scale());
 	}
 	wlr_output_schedule_frame(wsov.mon->wlr_output);
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_client_stack_changed(Client *c) {
-	if (!workspace_overview_is_active() || wsov.closing || !c ||
-		c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon) ||
+		workspace_overview_is_closing_on(c->mon))
 		return;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	uint32_t tags = wsov_cell_tags_for_client(c) | wsov_client_tags(c);
 	wsov_refresh_workspace_or_rebuild(tags);
-	if (wsov.closing || !workspace_overview_is_active())
-		return;
+	if (!workspace_overview_is_active_on(c->mon) || wsov.closing)
+		goto out;
 	wsov_rebuild_live_projection();
 	wsov_render_tags(wsov_tag_bit(wsov.target_tag));
 	wsov_update_styles_tags(tags | wsov_tag_bit(wsov.target_tag));
 	wlr_output_schedule_frame(wsov.mon->wlr_output);
+out:
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_layout_changed(Monitor *m) {
-	if (!workspace_overview_is_active_on(m) || wsov.closing ||
-		wsov.capturing_layout)
+	if (!workspace_overview_is_active_on(m) ||
+		workspace_overview_is_closing_on(m))
 		return;
+	struct wsov_state *previous = wsov_enter_state(m);
+	if (wsov.capturing_layout)
+		goto out;
 	uint32_t tags = wsov_layout_affected_tags(m);
 	uint32_t previous_target = wsov.target_tag;
 	uint32_t current_view_tag = get_mon_curtag(m);
@@ -336,19 +370,24 @@ void workspace_overview_layout_changed(Monitor *m) {
 	wsov_settle_tag_animations(m, tags);
 	wsov_capture_workspace_tags(tags);
 	wsov_refresh_workspace_or_rebuild(tags);
-	if (!workspace_overview_is_active() || wsov.closing)
-		return;
+	if (!workspace_overview_is_active_on(m) || wsov.closing)
+		goto out;
 
 	if (target_changed) {
 		if (wsov.layout == WORKSPACE_OVERVIEW_SCROLL)
 			wsov_animate_scroll_to_target();
 		wsov_apply_target_selection(false);
 	}
+out:
+	wsov_leave_state(previous);
 }
 
-void workspace_overview_client_unmapped(Client *c, bool activate_target) {
-	if (!workspace_overview_is_active() || wsov.closing || !c)
+void workspace_overview_client_unmapped(Client *c, Monitor *m,
+										bool activate_target) {
+	if (!c || !workspace_overview_is_active_on(m) ||
+		workspace_overview_is_closing_on(m))
 		return;
+	struct wsov_state *wsov_previous = wsov_enter_state(m);
 	uint32_t tags = wsov_client_tags(c);
 	uint32_t old_target_tag = wsov.target_tag;
 	uint32_t previous_camera_tag = wsov.camera_tag;
@@ -372,23 +411,36 @@ void workspace_overview_client_unmapped(Client *c, bool activate_target) {
 	wsov_update_styles_tags(tags | wsov_tag_bit(old_target_tag) | target_bit);
 	if (switch_workspace || previous_camera_tag != wsov.camera_tag)
 		wsov_apply_camera(wsov.progress);
+	wsov_leave_state(wsov_previous);
 }
 
 void workspace_overview_monitor_destroy(Monitor *m) {
-	if (workspace_overview_is_active_on(m))
+	if (workspace_overview_is_active_on(m)) {
+		struct wsov_state *previous = wsov_enter_state(m);
 		wsov_finalize_close(0);
+		wsov_leave_state(previous);
+	}
 }
 
 void workspace_overview_monitor_changed(Monitor *m) {
-	if (!workspace_overview_is_active_on(m) || wsov.closing)
+	if (!workspace_overview_is_active_on(m) ||
+		workspace_overview_is_closing_on(m))
 		return;
+	struct wsov_state *previous = wsov_enter_state(m);
 	wsov_update_root_geometry(m);
 	wsov_schedule_rebuild();
+	wsov_leave_state(previous);
 }
 
 void workspace_overview_reload(void) {
-	if (!workspace_overview_is_active() || wsov.closing || !wsov.mon)
-		return;
-	wsov_update_root_geometry(wsov.mon);
-	wsov_schedule_rebuild();
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (!workspace_overview_is_active_on(m) ||
+			workspace_overview_is_closing_on(m))
+			continue;
+		struct wsov_state *previous = wsov_enter_state(m);
+		wsov_update_root_geometry(m);
+		wsov_schedule_rebuild();
+		wsov_leave_state(previous);
+	}
 }

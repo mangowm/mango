@@ -377,7 +377,7 @@ void wsov_position_cell_items(struct wsov_cell *cell) {
 }
 
 void wsov_capture_workspace_tags(uint32_t tags) {
-	if (!workspace_overview_is_active() || wsov.cell_count <= 0)
+	if (!wsov_is_active() || wsov.cell_count <= 0)
 		return;
 	bool saved_capturing_layout = wsov.capturing_layout;
 	wsov.capturing_layout = true;
@@ -1200,7 +1200,7 @@ bool wsov_render_cell(struct wsov_cell *cell, double buffer_scale) {
 }
 
 bool wsov_refresh_animated_cells(void) {
-	if (!workspace_overview_is_active())
+	if (!wsov_is_active())
 		return false;
 
 	bool any_animated = false;
@@ -1275,13 +1275,19 @@ bool wsov_render_dirty_cells(bool apply_camera) {
 }
 
 void wsov_flush_dirty_cells(void *data) {
-	(void)data;
+	struct wsov_state *state = data;
+	if (!state)
+		return;
+	struct wsov_state *previous = wsov_current;
+	wsov_current = state;
 	wsov.render_idle = NULL;
-	if (!workspace_overview_is_active() || wsov.closing)
-		return;
+	if (!workspace_overview_is_active_on(wsov.mon) || wsov.closing)
+		goto out;
 	if (wsov.animating || wsov.layout_animating || wsov.scroll_animating)
-		return;
+		goto out;
 	wsov_render_dirty_cells(true);
+out:
+	wsov_leave_state(previous);
 }
 
 void wsov_schedule_dirty_render(void) {
@@ -1289,10 +1295,10 @@ void wsov_schedule_dirty_render(void) {
 		return;
 	if (wsov.render_idle)
 		return;
-	wsov.render_idle =
-		wl_event_loop_add_idle(server.event_loop, wsov_flush_dirty_cells, NULL);
+	wsov.render_idle = wl_event_loop_add_idle(
+		server.event_loop, wsov_flush_dirty_cells, wsov_current);
 	if (!wsov.render_idle)
-		wsov_flush_dirty_cells(NULL);
+		wsov_flush_dirty_cells(wsov_current);
 }
 
 void wsov_cancel_scheduled_render(void) {

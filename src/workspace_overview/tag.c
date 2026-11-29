@@ -74,23 +74,31 @@ bool wsov_client_eligible(Client *c) {
 }
 
 bool workspace_overview_active_workspace_will_empty(Client *c) {
-	if (!workspace_overview_is_active() || !c || c->mon != wsov.mon)
+	if (!c || !workspace_overview_is_active_on(c->mon))
 		return false;
+	struct wsov_state *previous = wsov_enter_state(c->mon);
 	/* The swallowed client will re-enter the view during unmap processing. */
-	if (c->swallowing)
+	if (c->swallowing) {
+		wsov_leave_state(previous);
 		return false;
+	}
 
 	uint32_t active = wsov.mon->tagset[wsov.mon->seltags] & TAGMASK;
-	if (!(c->tags & active))
+	if (!(c->tags & active)) {
+		wsov_leave_state(previous);
 		return false;
+	}
 
 	Client *other;
 	wl_list_for_each(other, &server.clients, link) {
 		if (other == c || !wsov_client_eligible(other))
 			continue;
-		if (other->isglobal || (other->tags & active))
+		if (other->isglobal || (other->tags & active)) {
+			wsov_leave_state(previous);
 			return false;
+		}
 	}
+	wsov_leave_state(previous);
 	return true;
 }
 
@@ -434,8 +442,7 @@ void wsov_select_direction(int dir_x, int dir_y) {
 }
 
 void wsov_activate_target_tag(void) {
-	if (!workspace_overview_is_active() || wsov.closing || !wsov.mon ||
-		!wsov.target_tag)
+	if (!wsov_is_active() || wsov.closing || !wsov.mon || !wsov.target_tag)
 		return;
 	uint32_t target_bit = wsov_tag_bit(wsov.target_tag);
 	if (!target_bit ||

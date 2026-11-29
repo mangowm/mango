@@ -2608,11 +2608,12 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	 */
 	Client *c = wl_container_of(listener, c, unmap);
 	Monitor *m = NULL;
+	Monitor *unmapped_mon = c->mon;
 	Client *nextfocus = NULL;
 	/* Capture this before removing c: the generic unmap path keeps using the
 	 * now-empty active tag and can otherwise clear the overview selection. */
 	bool wsov_active_workspace_emptied =
-		c->mon && c->mon->is_ws_overview &&
+		unmapped_mon && unmapped_mon->is_ws_overview &&
 		workspace_overview_active_workspace_will_empty(c);
 	c->iskilling = 1;
 	switcher_remove_client(c);
@@ -2784,7 +2785,8 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	wlr_scene_node_destroy(&c->scene->node);
 	/* This must run after client_set_monitor() and the generic focus cleanup.
 	 */
-	workspace_overview_client_unmapped(c, wsov_active_workspace_emptied);
+	workspace_overview_client_unmapped(c, unmapped_mon,
+									   wsov_active_workspace_emptied);
 	printstatus(IPC_WATCH_ARRANGGE);
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 }

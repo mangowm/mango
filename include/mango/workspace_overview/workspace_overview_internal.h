@@ -215,6 +215,7 @@ struct wsov_state {
 	struct wl_listener frame;
 	struct wl_event_source *render_idle;
 	struct wl_event_source *rebuild_idle;
+	struct wl_event_source *destroy_idle;
 
 	bool animating;
 	bool closing;
@@ -285,7 +286,20 @@ struct wsov_camera_view {
 	double scale_y;
 };
 
-extern struct wsov_state wsov;
+/*
+ * Workspace overview state is allocated per monitor.  The implementation keeps
+ * the currently dispatched instance behind this pointer so the existing scene
+ * code can keep using wsov.<field>; every public event entry point selects the
+ * instance belonging to its monitor before touching that state.
+ */
+extern struct wsov_state *wsov_current;
+#define wsov (*wsov_current)
+
+struct wsov_state *wsov_enter_state(Monitor *m);
+void wsov_leave_state(struct wsov_state *previous);
+bool wsov_is_active(void);
+struct wsov_state *wsov_pressed_state(void);
+struct wsov_state *wsov_pointer_state(double x, double y);
 
 struct wsov_background_effects *
 wsov_background_effects_create(struct wlr_scene_tree *parent, int width,
@@ -573,7 +587,8 @@ void workspace_overview_client_tags_changed(Client *c);
 void workspace_overview_client_title_changed(Client *c);
 void workspace_overview_client_stack_changed(Client *c);
 void workspace_overview_layout_changed(Monitor *m);
-void workspace_overview_client_unmapped(Client *c, bool activate_target);
+void workspace_overview_client_unmapped(Client *c, Monitor *m,
+										bool activate_target);
 void workspace_overview_monitor_destroy(Monitor *m);
 void workspace_overview_monitor_changed(Monitor *m);
 void workspace_overview_reload(void);

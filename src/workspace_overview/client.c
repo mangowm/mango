@@ -973,7 +973,7 @@ void wsov_layout_live_projection(void) {
 }
 
 void wsov_mark_live_layout_dirty(void) {
-	if (!workspace_overview_is_active())
+	if (!wsov_is_active())
 		return;
 	wsov.live_layout_dirty = true;
 	if (wsov.mon)
@@ -982,7 +982,7 @@ void wsov_mark_live_layout_dirty(void) {
 
 void wsov_flush_live_layout(void) {
 	if (!wsov.live_layout_dirty || wsov.live_layout_flushing ||
-		!workspace_overview_is_active())
+		!wsov_is_active())
 		return;
 	wsov_layout_live_projection();
 }

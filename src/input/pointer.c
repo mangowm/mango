@@ -1225,7 +1225,10 @@ static Client *group_bar_target_at(double x, double y, Client *ignore) {
 void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 							double dx, double dy, double dx_unaccel,
 							double dy_unaccel) {
-	if (workspace_overview_is_active()) {
+	Monitor *pointer_mon = monitor_at_point(server.cursor->x, server.cursor->y);
+	bool wsov_active = workspace_overview_pointer_is_pressed() ||
+					   workspace_overview_is_active_on(pointer_mon);
+	if (wsov_active) {
 		if (time) {
 			wlr_relative_pointer_manager_v1_send_relative_motion(
 				server.relative_pointer_manager, server.seat,
@@ -1816,6 +1819,9 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 	}
 
 	keyboard_cancel_pending_release_bind();
+	Monitor *pointer_mon = monitor_at_point(server.cursor->x, server.cursor->y);
+	bool wsov_active = workspace_overview_pointer_is_pressed() ||
+					   workspace_overview_is_active_on(pointer_mon);
 
 	switch (event->state) {
 	case WL_POINTER_BUTTON_STATE_PRESSED:
@@ -1824,8 +1830,7 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 			server.cursor->x, server.cursor->y, &wsov_layer_surface,
 			&wsov_layer_sx, &wsov_layer_sy);
 		wsov_direct_layer_pointer_pressed = wsov_layer_hit;
-		if (!server.session_locked && workspace_overview_is_active() &&
-			!wsov_layer_hit) {
+		if (!server.session_locked && wsov_active && !wsov_layer_hit) {
 			pointer_focus(NULL, NULL, 0, 0, 0);
 			return workspace_overview_handle_button(event);
 		}
@@ -1961,8 +1966,7 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 	case WL_POINTER_BUTTON_STATE_RELEASED:
 		route_to_wsov_layer = wsov_direct_layer_pointer_pressed;
 		wsov_direct_layer_pointer_pressed = false;
-		if (!server.session_locked && workspace_overview_is_active() &&
-			!route_to_wsov_layer)
+		if (!server.session_locked && wsov_active && !route_to_wsov_layer)
 			return workspace_overview_handle_button(event);
 
 		server.group_bar_drag_pending = false;
