@@ -74,6 +74,14 @@ void wsov_destroy_drag_live(void) {
 	wsov.drag_preview_y = 0;
 }
 
+static bool wsov_item_accepts_drop(const struct wsov_item *item) {
+	if (!item || item->is_snapshot || !item->client ||
+		item->client == wsov.drag_client)
+		return false;
+	Client *c = item->client;
+	return ISTILED(c) || c->isfullscreen || c->ismaximizescreen;
+}
+
 void wsov_begin_drag_floating(Client *c) {
 	if (!c || wsov.drag_floating_changed)
 		return;
@@ -83,13 +91,14 @@ void wsov_begin_drag_floating(Client *c) {
 	wsov.drag_saved_float_geom = c->float_geom;
 	if (c->isfloating)
 		return;
-	/* The drag itself must not clear fullscreen/maximized. Leave that decision
-	 * to the normal arrange path after the window is dropped on its target. */
-	if (c->isfullscreen || c->ismaximizescreen)
-		return;
 
-	/* Match the normal move-drag path: a tiled window leaves the tiling model
-	 * as soon as the drag starts, then returns to it on drop or cancel. */
+	wsov.drag_was_fullscreen = c->isfullscreen;
+	wsov.drag_was_maximizescreen = c->ismaximizescreen;
+	if (c->isfullscreen)
+		client_set_fullscreen(c, 0, false);
+	if (c->ismaximizescreen)
+		client_set_maximize_screen(c, 0, false);
+
 	c->drag_to_tile = true;
 	exit_scroller_stack(c);
 	client_set_floating(c, 1, false);
@@ -109,9 +118,17 @@ void wsov_restore_drag_floating(void) {
 		else
 			c->isfloating = 0;
 	}
+	if (c && c->mon) {
+		if (wsov.drag_was_maximizescreen)
+			client_set_maximize_screen(c, 1, false);
+		if (wsov.drag_was_fullscreen)
+			client_set_fullscreen(c, 1, false);
+	}
 	wsov.drag_floating_changed = false;
 	wsov.drag_was_floating = false;
 	wsov.drag_was_drag_to_tile = false;
+	wsov.drag_was_fullscreen = false;
+	wsov.drag_was_maximizescreen = false;
 	wsov.drag_saved_float_geom = (struct wlr_box){0};
 }
 
@@ -200,8 +217,7 @@ void wsov_cancel_drag(void) {
 }
 
 bool wsov_item_is_drop_target(const struct wsov_item *item) {
-	return item && !item->is_snapshot && item->client &&
-		   item->client != wsov.drag_client && ISTILED(item->client);
+	return wsov_item_accepts_drop(item);
 }
 
 int32_t wsov_cell_tiling_count(const struct wsov_cell *cell) {
@@ -210,8 +226,7 @@ int32_t wsov_cell_tiling_count(const struct wsov_cell *cell) {
 		return 0;
 	for (int i = 0; i < cell->item_count; i++) {
 		const struct wsov_item *item = &cell->items[i];
-		if (!item->is_snapshot && item->client != wsov.drag_client &&
-			ISTILED(item->client))
+		if (wsov_item_accepts_drop(item))
 			count++;
 	}
 	return count;
@@ -263,10 +278,13 @@ bool wsov_get_drop_target(double x, double y, struct wsov_cell **cell_out,
 		return false;
 	double rel_x = x - wsov.mon->m.x - item_box.x;
 	double rel_y = y - wsov.mon->m.y - item_box.y;
-	struct wlr_box zone;
-	int32_t direction = client_drop_zone(
-		layout, item->client->ismaster, wsov_cell_tiling_count(cell), rel_x,
-		rel_y, item_box.width, item_box.height, &zone);
+	struct wlr_box zone = {0, 0, item_box.width, item_box.height};
+	int32_t direction = UNDIR;
+	if (!item->client->isfullscreen && !item->client->ismaximizescreen) {
+		direction = client_drop_zone(layout, item->client->ismaster,
+									 wsov_cell_tiling_count(cell), rel_x, rel_y,
+									 item_box.width, item_box.height, &zone);
+	}
 	zone.x += item_box.x;
 	zone.y += item_box.y;
 	item->client->drop_direction = direction;
@@ -409,6 +427,8 @@ void wsov_finish_drop(double x, double y) {
 	uint32_t mods = keyboard_hard_modifiers();
 	Client *over_client = over ? over->client : NULL;
 
+	wsov_restore_drag_floating();
+
 	if (!c->isglobal && target_tag != wsov.source_tag) {
 		if (mods & WLR_MODIFIER_CTRL)
 			c->tags = target_bit;
@@ -425,6 +445,14 @@ void wsov_finish_drop(double x, double y) {
 	clear_fullscreen_for_incoming_tiled_client(c);
 
 	client_view_on_monitor(&(Arg){.ui = target_bit}, false, wsov.mon, false);
+	if (over_client &&
+		(over_client->isfullscreen || over_client->ismaximizescreen)) {
+		if (over_client->isfullscreen)
+			client_set_fullscreen(over_client, 0, false);
+		if (over_client->ismaximizescreen)
+			client_set_maximize_screen(over_client, 0, false);
+		over_client->drop_direction = UNDIR;
+	}
 	if (over_client)
 		pointer_place_drag_tile_on(c, over_client);
 	if (was_floating) {
@@ -433,7 +461,6 @@ void wsov_finish_drop(double x, double y) {
 			wsov_place_floating(c, current_target);
 	}
 
-	wsov_restore_drag_floating();
 	wsov_set_drop_animation_origin(c);
 	client_focus(c, 1);
 	arrange(wsov.mon, false, false);
