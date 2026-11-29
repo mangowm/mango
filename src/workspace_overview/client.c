@@ -47,6 +47,11 @@ bool wsov_cell_contains_live_client(const struct wsov_cell *cell,
 }
 
 struct wsov_cell *wsov_live_owner_for_client(Client *client) {
+	if (wsov.moved && wsov.has_drag_client && client == wsov.drag_client) {
+		struct wsov_cell *source = wsov_cell_for_tag(wsov.source_tag);
+		if (source && wsov_cell_contains_live_client(source, client))
+			return source;
+	}
 	struct wsov_cell *owner = NULL;
 	for (int i = 0; i < wsov.cell_count; i++) {
 		struct wsov_cell *cell = &wsov.cells[i];
@@ -97,8 +102,6 @@ void wsov_remove_live_surface(struct wsov_cell *cell,
 
 void wsov_live_surface_commit(struct wl_listener *listener, void *data) {
 	struct wsov_live_surface *entry = wl_container_of(listener, entry, commit);
-	if (entry->client == wsov.drag_client && wsov.moved)
-		return;
 	wsov_mark_live_layout_dirty();
 }
 
@@ -338,6 +341,9 @@ bool wsov_sync_live_client_layers(struct wsov_cell *cell) {
 			continue;
 
 		struct wlr_scene_tree *target = cell->live_layer_trees[item->layer];
+		if (wsov.moved && item->client == wsov.drag_client &&
+			live->tree->node.parent == wsov.drag_tree)
+			continue;
 		if (live->tree->node.parent != target) {
 			wlr_scene_node_reparent(&live->tree->node, target);
 			changed = true;
@@ -371,8 +377,12 @@ bool wsov_cell_live_projection_matches(const struct wsov_cell *cell) {
 			 * so this only falls back to a full rebuild if reconciliation could
 			 * not preserve the projected tree.
 			 */
+			bool dragging = wsov.moved && item->client == wsov.drag_client &&
+							live && live->tree &&
+							live->tree->node.parent == wsov.drag_tree;
 			if (!live || !live->tree ||
-				live->tree->node.parent != cell->live_layer_trees[item->layer])
+				(!dragging && live->tree->node.parent !=
+								  cell->live_layer_trees[item->layer]))
 				return false;
 		}
 	}
@@ -461,6 +471,14 @@ void wsov_update_live_desires(const struct wsov_camera_view *view) {
 			priority = MANGO_MAX(priority, 1);
 		cell->live_priority = priority;
 		cell->live_desired = priority > 0;
+	}
+	if (wsov.moved && wsov.has_drag_client && wsov.drag_client) {
+		struct wsov_cell *source = wsov_cell_for_tag(wsov.source_tag);
+		if (source &&
+			wsov_cell_contains_live_client(source, wsov.drag_client)) {
+			source->live_priority = 2;
+			source->live_desired = true;
+		}
 	}
 }
 
@@ -631,6 +649,166 @@ static void wsov_clip_live_card(struct wsov_cell *cell,
 									   wsov_clip_live_card_buffer, &data);
 }
 
+static void wsov_hide_live_surface(struct wsov_live_surface *entry,
+								   double effect_scale) {
+	if (!entry)
+		return;
+	if (entry->scene_surface && entry->scene_surface->buffer)
+		wlr_scene_node_set_enabled(&entry->scene_surface->buffer->node, false);
+	wsov_live_effects_update(entry->effects, NULL, NULL, effect_scale);
+}
+
+static void wsov_layout_live_surface(struct wsov_live_surface *entry,
+									 struct wsov_item *item,
+									 const struct wlr_box *window_box,
+									 const struct wlr_box *content_clip,
+									 const struct wlr_box *overflow_clip,
+									 bool force_effects) {
+	if (!entry || !entry->scene_surface || !item || !window_box ||
+		!content_clip || !overflow_clip) {
+		wsov_hide_live_surface(entry, 1.0);
+		return;
+	}
+
+	struct wlr_scene_buffer *buffer = entry->scene_surface->buffer;
+	struct wlr_surface *surface = entry->surface;
+	if (!buffer || !surface || surface->current.width <= 0 ||
+		surface->current.height <= 0) {
+		wsov_hide_live_surface(entry, 1.0);
+		return;
+	}
+
+	struct wlr_box geo = item->workspace_geom;
+	if (geo.width <= 0 || geo.height <= 0)
+		geo = entry->client->geom;
+	if (geo.width <= 2 * item->border_width ||
+		geo.height <= 2 * item->border_width) {
+		wsov_hide_live_surface(entry, 1.0);
+		return;
+	}
+
+	struct wlr_box clip;
+	wsov_live_client_clip(entry->client, &clip);
+	if (clip.width <= 0 || clip.height <= 0) {
+		wsov_hide_live_surface(entry, 1.0);
+		return;
+	}
+
+	float content_w = 0.0f;
+	float content_h = 0.0f;
+#ifdef XWAYLAND
+	if (client_is_x11(entry->client)) {
+		content_w = surface->current.width;
+		content_h = surface->current.height;
+	} else
+#endif
+	{
+		if (!entry->client->surface.xdg) {
+			wsov_hide_live_surface(entry, 1.0);
+			return;
+		}
+		content_w = clip.width;
+		content_h = clip.height;
+	}
+	if (content_w <= 0 || content_h <= 0) {
+		wsov_hide_live_surface(entry, 1.0);
+		return;
+	}
+
+	double surface_scale_x = content_clip->width / content_w;
+	double surface_scale_y = content_clip->height / content_h;
+	double effect_scale = fmin(surface_scale_x, surface_scale_y);
+	if (force_effects || !wsov.mon ||
+		entry->effect_frame_serial != wsov.mon->frame_serial) {
+		double opacity = CLAMP_FLOAT(
+			entry->client->opacity_animation.current_opacity, 0.0, 1.0);
+		wlr_scene_buffer_set_opacity(buffer, opacity);
+		wsov_live_effects_apply_surface(entry->effects, buffer, effect_scale);
+		entry->effect_frame_serial = wsov.mon ? wsov.mon->frame_serial : 0;
+	}
+	wsov_live_effects_update(entry->effects, window_box, overflow_clip,
+							 effect_scale);
+
+	double preview_x;
+	double preview_y;
+	double preview_w;
+	double preview_h;
+	bool use_clip_source = false;
+	struct wlr_fbox clip_src = {0};
+#ifdef XWAYLAND
+	if (client_is_x11(entry->client)) {
+		preview_x = content_clip->x + (entry->sx - clip.x) * surface_scale_x;
+		preview_y = content_clip->y + (entry->sy - clip.y) * surface_scale_y;
+		preview_w = surface->current.width * surface_scale_x;
+		preview_h = surface->current.height * surface_scale_y;
+	} else
+#endif
+	{
+		struct wlr_box surface_bounds = {
+			.x = entry->sx,
+			.y = entry->sy,
+			.width = surface->current.width,
+			.height = surface->current.height,
+		};
+		struct wlr_box surface_visible;
+		if (!wlr_box_intersection(&surface_visible, &surface_bounds, &clip)) {
+			wsov_hide_live_surface(entry, effect_scale);
+			return;
+		}
+		struct wlr_fbox surface_box = {
+			.x = surface_visible.x - entry->sx,
+			.y = surface_visible.y - entry->sy,
+			.width = surface_visible.width,
+			.height = surface_visible.height,
+		};
+		client_surface_get_source_box(surface, &surface_box, &clip_src);
+		use_clip_source = true;
+		preview_x =
+			content_clip->x + (surface_visible.x - clip.x) * surface_scale_x;
+		preview_y =
+			content_clip->y + (surface_visible.y - clip.y) * surface_scale_y;
+		preview_w = surface_visible.width * surface_scale_x;
+		preview_h = surface_visible.height * surface_scale_y;
+	}
+
+	struct wlr_box dst = {
+		.x = (int)lround(preview_x),
+		.y = (int)lround(preview_y),
+		.width = MANGO_MAX(1, (int)lround(preview_w)),
+		.height = MANGO_MAX(1, (int)lround(preview_h)),
+	};
+	struct wlr_box visible_in_card;
+	struct wlr_box visible;
+	if (!wlr_box_intersection(&visible_in_card, &dst, content_clip) ||
+		!wlr_box_intersection(&visible, &visible_in_card, overflow_clip) ||
+		visible.width <= 0 || visible.height <= 0) {
+		wsov_hide_live_surface(entry, effect_scale);
+		return;
+	}
+
+	struct wlr_fbox src;
+	if (use_clip_source) {
+		src = clip_src;
+	} else {
+		struct wlr_fbox surface_box = {
+			.x = 0,
+			.y = 0,
+			.width = surface->current.width,
+			.height = surface->current.height,
+		};
+		client_surface_get_source_box(surface, &surface_box, &src);
+	}
+	src.x += src.width * (visible.x - dst.x) / dst.width;
+	src.y += src.height * (visible.y - dst.y) / dst.height;
+	src.width *= (double)visible.width / dst.width;
+	src.height *= (double)visible.height / dst.height;
+
+	wlr_scene_node_set_enabled(&buffer->node, true);
+	wlr_scene_node_set_position(&buffer->node, visible.x, visible.y);
+	wlr_scene_buffer_set_dest_size(buffer, visible.width, visible.height);
+	wlr_scene_buffer_set_source_box(buffer, &src);
+}
+
 void wsov_layout_live_projection_impl(void) {
 	if (!wsov.mon || wsov.cell_count <= 0)
 		return;
@@ -684,21 +862,12 @@ void wsov_layout_live_projection_impl(void) {
 
 		for (int i = 0; i < cell->live_surface_count; i++) {
 			struct wsov_live_surface *entry = cell->live_surfaces[i];
-			struct wlr_scene_buffer *buffer = entry->scene_surface->buffer;
+			if (wsov.moved && entry->client == wsov.drag_client)
+				continue;
 			struct wsov_item *item =
 				wsov_cell_item_for_client(cell, entry->client);
-			struct wlr_surface *surface = entry->surface;
-			if (!buffer)
+			if (!item)
 				continue;
-			double effect_scale = fmin(view.scale_x, view.scale_y);
-			if (!item || wsov_drag_hides_item(cell, entry->client) ||
-				!surface || surface->current.width <= 0 ||
-				surface->current.height <= 0) {
-				wsov_live_effects_update(entry->effects, NULL, NULL,
-										 effect_scale);
-				wlr_scene_node_set_enabled(&buffer->node, false);
-				continue;
-			}
 
 			double item_scale_x =
 				(double)MANGO_MAX(1, cell_box.width - 2 * border) /
@@ -706,61 +875,6 @@ void wsov_layout_live_projection_impl(void) {
 			double item_scale_y =
 				(double)MANGO_MAX(1, cell_box.height - 2 * border) /
 				MANGO_MAX(1, cell->buffer_h);
-			effect_scale =
-				fmin(item->render_scale_x * item_scale_x * view.scale_x,
-					 item->render_scale_y * item_scale_y * view.scale_y);
-			if (!wsov.mon ||
-				entry->effect_frame_serial != wsov.mon->frame_serial) {
-				double opacity = CLAMP_FLOAT(
-					entry->client->opacity_animation.current_opacity, 0.0, 1.0);
-				wlr_scene_buffer_set_opacity(buffer, opacity);
-				wsov_live_effects_apply_surface(entry->effects, buffer,
-												effect_scale);
-				entry->effect_frame_serial =
-					wsov.mon ? wsov.mon->frame_serial : 0;
-			}
-
-			struct wlr_box geo = item->workspace_geom;
-			if (geo.width <= 0 || geo.height <= 0)
-				geo = entry->client->geom;
-			if (geo.width <= 2 * item->border_width ||
-				geo.height <= 2 * item->border_width) {
-				wsov_live_effects_update(entry->effects, NULL, NULL,
-										 effect_scale);
-				wlr_scene_node_set_enabled(&buffer->node, false);
-				continue;
-			}
-
-			struct wlr_box clip;
-			wsov_live_client_clip(entry->client, &clip);
-			bool use_clip_source = false;
-			struct wlr_fbox clip_src = {0};
-
-			float content_w = 0.0f;
-			float content_h = 0.0f;
-#ifdef XWAYLAND
-			if (client_is_x11(entry->client)) {
-				content_w = surface->current.width;
-				content_h = surface->current.height;
-			} else
-#endif
-			{
-				if (!entry->client->surface.xdg) {
-					wsov_live_effects_update(entry->effects, NULL, NULL,
-											 effect_scale);
-					wlr_scene_node_set_enabled(&buffer->node, false);
-					continue;
-				}
-				content_w = clip.width;
-				content_h = clip.height;
-			}
-			if (content_w <= 0 || content_h <= 0) {
-				wsov_live_effects_update(entry->effects, NULL, NULL,
-										 effect_scale);
-				wlr_scene_node_set_enabled(&buffer->node, false);
-				continue;
-			}
-
 			double item_offset_x = (double)item->box.x - cell->box.x - border;
 			double item_offset_y = (double)item->box.y - cell->box.y - border;
 			double window_preview_x =
@@ -773,14 +887,6 @@ void wsov_layout_live_projection_impl(void) {
 				item->border_width * item->render_scale_x * item_scale_x;
 			double border_inset_y =
 				item->border_width * item->render_scale_y * item_scale_y;
-			double content_preview_x = window_preview_x + border_inset_x;
-			double content_preview_y = window_preview_y + border_inset_y;
-			double content_preview_w =
-				MANGO_MAX(1.0, window_preview_w - 2 * border_inset_x);
-			double content_preview_h =
-				MANGO_MAX(1.0, window_preview_h - 2 * border_inset_y);
-			double surface_scale_x = content_preview_w / content_w;
-			double surface_scale_y = content_preview_h / content_h;
 
 			struct wlr_box window_box = {
 				.x = (int)lround((window_preview_x - view.x) * view.scale_x),
@@ -790,108 +896,70 @@ void wsov_layout_live_projection_impl(void) {
 				.height =
 					MANGO_MAX(1, (int)lround(window_preview_h * view.scale_y)),
 			};
-			wsov_live_effects_update(entry->effects, &window_box,
-									 &overflow_clip, effect_scale);
-
-			double preview_x;
-			double preview_y;
-			double preview_w;
-			double preview_h;
-#ifdef XWAYLAND
-			if (client_is_x11(entry->client)) {
-				preview_x =
-					content_preview_x + (entry->sx - clip.x) * surface_scale_x;
-				preview_y =
-					content_preview_y + (entry->sy - clip.y) * surface_scale_y;
-				preview_w = surface->current.width * surface_scale_x;
-				preview_h = surface->current.height * surface_scale_y;
-			} else
-#endif
-			{
-				struct wlr_box surface_bounds = {
-					.x = entry->sx,
-					.y = entry->sy,
-					.width = surface->current.width,
-					.height = surface->current.height,
-				};
-				struct wlr_box surface_visible;
-				if (!wlr_box_intersection(&surface_visible, &surface_bounds,
-										  &clip)) {
-					wsov_live_effects_update(entry->effects, NULL, NULL,
-											 effect_scale);
-					wlr_scene_node_set_enabled(&buffer->node, false);
-					continue;
-				}
-				struct wlr_fbox surface_box = {
-					.x = surface_visible.x - entry->sx,
-					.y = surface_visible.y - entry->sy,
-					.width = surface_visible.width,
-					.height = surface_visible.height,
-				};
-				client_surface_get_source_box(surface, &surface_box, &clip_src);
-				use_clip_source = true;
-				preview_x = content_preview_x +
-							(surface_visible.x - clip.x) * surface_scale_x;
-				preview_y = content_preview_y +
-							(surface_visible.y - clip.y) * surface_scale_y;
-				preview_w = surface_visible.width * surface_scale_x;
-				preview_h = surface_visible.height * surface_scale_y;
-			}
-
-			struct wlr_box dst = {
-				.x = (int)lround((preview_x - view.x) * view.scale_x),
-				.y = (int)lround((preview_y - view.y) * view.scale_y),
-				.width = MANGO_MAX(1, (int)lround(preview_w * view.scale_x)),
-				.height = MANGO_MAX(1, (int)lround(preview_h * view.scale_y)),
-			};
 			struct wlr_box content_clip = {
-				.x = (int)lround((content_preview_x - view.x) * view.scale_x),
-				.y = (int)lround((content_preview_y - view.y) * view.scale_y),
-				.width =
-					MANGO_MAX(1, (int)lround(content_preview_w * view.scale_x)),
-				.height =
-					MANGO_MAX(1, (int)lround(content_preview_h * view.scale_y)),
+				.x = (int)lround((window_preview_x + border_inset_x - view.x) *
+								 view.scale_x),
+				.y = (int)lround((window_preview_y + border_inset_y - view.y) *
+								 view.scale_y),
+				.width = MANGO_MAX(
+					1, (int)lround((window_preview_w - 2 * border_inset_x) *
+								   view.scale_x)),
+				.height = MANGO_MAX(
+					1, (int)lround((window_preview_h - 2 * border_inset_y) *
+								   view.scale_y)),
 			};
-			struct wlr_box visible_in_cell;
-			struct wlr_box visible;
-			if (!wlr_box_intersection(&visible_in_cell, &dst, &content_clip)) {
-				wsov_live_effects_update(entry->effects, NULL, NULL,
-										 effect_scale);
-				wlr_scene_node_set_enabled(&buffer->node, false);
-				continue;
-			}
-			if (!wlr_box_intersection(&visible, &visible_in_cell,
-									  &overflow_clip) ||
-				visible.width <= 0 || visible.height <= 0) {
-				wsov_live_effects_update(entry->effects, NULL, NULL,
-										 effect_scale);
-				wlr_scene_node_set_enabled(&buffer->node, false);
-				continue;
-			}
-			struct wlr_fbox src;
-			if (use_clip_source) {
-				src = clip_src;
-			} else {
-				struct wlr_fbox surface_box = {
-					.x = 0,
-					.y = 0,
-					.width = surface->current.width,
-					.height = surface->current.height,
-				};
-				client_surface_get_source_box(surface, &surface_box, &src);
-			}
-			src.x += src.width * (visible.x - dst.x) / dst.width;
-			src.y += src.height * (visible.y - dst.y) / dst.height;
-			src.width *= (double)visible.width / dst.width;
-			src.height *= (double)visible.height / dst.height;
-
-			wlr_scene_node_set_enabled(&buffer->node, true);
-			wlr_scene_node_set_position(&buffer->node, visible.x, visible.y);
-			wlr_scene_buffer_set_dest_size(buffer, visible.width,
-										   visible.height);
-			wlr_scene_buffer_set_source_box(buffer, &src);
+			wsov_layout_live_surface(entry, item, &window_box, &content_clip,
+									 &overflow_clip, false);
 		}
 		wsov_clip_live_card(cell, &overflow_clip);
+	}
+	wsov_layout_drag_live_projection();
+}
+
+void wsov_layout_drag_live_projection(void) {
+	if (!wsov.moved || !wsov.has_drag_client || !wsov.drag_client ||
+		!wsov.drag_tree || !wsov.mon)
+		return;
+
+	struct wsov_cell *cell = wsov_cell_for_tag(wsov.source_tag);
+	struct wsov_item *item =
+		cell ? wsov_cell_item_for_client(cell, wsov.drag_client) : NULL;
+	struct wsov_live_client *live =
+		cell ? wsov_cell_live_client_for(cell, wsov.drag_client) : NULL;
+	if (!item || !live || !live->tree ||
+		live->tree->node.parent != wsov.drag_tree)
+		return;
+
+	struct wlr_box window_box = {
+		.x = wsov.drag_preview_x,
+		.y = wsov.drag_preview_y,
+		.width = MANGO_MAX(1, wsov.drag_width),
+		.height = MANGO_MAX(1, wsov.drag_height),
+	};
+	double border_scale_x =
+		(double)window_box.width / MANGO_MAX(1, item->box.width);
+	double border_scale_y =
+		(double)window_box.height / MANGO_MAX(1, item->box.height);
+	int border_x =
+		MANGO_MAX(0, (int)lround(item->border_width * item->render_scale_x *
+								 border_scale_x));
+	int border_y =
+		MANGO_MAX(0, (int)lround(item->border_width * item->render_scale_y *
+								 border_scale_y));
+	struct wlr_box content_clip = {
+		.x = window_box.x + border_x,
+		.y = window_box.y + border_y,
+		.width = MANGO_MAX(1, window_box.width - 2 * border_x),
+		.height = MANGO_MAX(1, window_box.height - 2 * border_y),
+	};
+	struct wlr_box monitor_clip = wsov_monitor_clip();
+
+	for (int i = 0; i < cell->live_surface_count; i++) {
+		struct wsov_live_surface *entry = cell->live_surfaces[i];
+		if (entry->client != wsov.drag_client)
+			continue;
+		wsov_layout_live_surface(entry, item, &window_box, &content_clip,
+								 &monitor_clip, true);
 	}
 }
 

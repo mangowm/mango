@@ -50,8 +50,8 @@ void wsov_update_styles_tags(uint32_t tags) {
 		if (wsov.drop_indicator_visible)
 			wlr_scene_node_raise_to_top(&wsov.drop_fill->node);
 	}
-	if (wsov.drag_buffer)
-		wlr_scene_node_raise_to_top(&wsov.drag_buffer->node);
+	if (wsov.drag_tree)
+		wlr_scene_node_raise_to_top(&wsov.drag_tree->node);
 }
 
 void wsov_update_styles(void) {
