@@ -404,15 +404,43 @@ void wsov_place_floating(Client *c, struct wsov_cell *cell) {
 		   (ResizeOpts){.interact = 0, .skip_animation = true});
 }
 
-static void wsov_set_drop_animation_geometry(Client *c, bool use_origin) {
-	if (!c || !wsov.mon)
-		return;
+static struct wlr_box wsov_drop_animation_origin(const struct wsov_cell *cell) {
 	struct wlr_box origin = {
 		.x = wsov.mon->m.x + wsov.drag_preview_x,
 		.y = wsov.mon->m.y + wsov.drag_preview_y,
 		.width = MANGO_MAX(1, wsov.drag_width),
 		.height = MANGO_MAX(1, wsov.drag_height),
 	};
+	if (!cell || !wsov.mon)
+		return origin;
+
+	struct wsov_camera_view view;
+	if (!wsov_get_camera_view(wsov.progress, &view) || view.scale_x <= 0.0 ||
+		view.scale_y <= 0.0)
+		return origin;
+
+	int border = wsov_border_width();
+	struct wlr_box cell_box = wsov_cell_layout_box(cell);
+	double content_w = MANGO_MAX(1, cell_box.width - 2 * border);
+	double content_h = MANGO_MAX(1, cell_box.height - 2 * border);
+	double scale_x = (double)wsov.mon->m.width / content_w;
+	double scale_y = (double)wsov.mon->m.height / content_h;
+	double preview_strip_x = view.x + wsov.drag_preview_x / view.scale_x;
+	double preview_strip_y = view.y + wsov.drag_preview_y / view.scale_y;
+	double content_x = preview_strip_x - cell_box.x - border;
+	double content_y = preview_strip_y - cell_box.y - border;
+	origin.x = wsov.mon->m.x + (int)lround(content_x * scale_x);
+	origin.y = wsov.mon->m.y + (int)lround(content_y * scale_y);
+	origin.width = MANGO_MAX(1, (int)lround(wsov.drag_width * scale_x));
+	origin.height = MANGO_MAX(1, (int)lround(wsov.drag_height * scale_y));
+	return origin;
+}
+
+static void wsov_set_drop_animation_geometry(Client *c, struct wsov_cell *cell,
+											 bool use_origin) {
+	if (!c || !wsov.mon)
+		return;
+	struct wlr_box origin = wsov_drop_animation_origin(cell);
 	struct wlr_box target = use_origin ? origin : c->geom;
 	c->animation.running = false;
 	c->animation.should_animate = false;
@@ -481,7 +509,8 @@ void wsov_finish_drop(double x, double y) {
 			wsov_place_floating(c, current_target);
 	}
 
-	wsov_set_drop_animation_geometry(c, !was_floating);
+	wsov_set_drop_animation_geometry(c, wsov_cell_for_tag(target_tag),
+									 !was_floating);
 	client_focus(c, 1);
 	arrange(wsov.mon, false, false);
 	wsov_destroy_drag_live();
