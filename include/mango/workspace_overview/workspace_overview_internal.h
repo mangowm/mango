@@ -239,6 +239,7 @@ struct wsov_state {
 
 	bool pressed;
 	bool moved;
+	bool scroller_focus_lock;
 	bool has_drag_client;
 	uint32_t source_tag;
 	uint32_t target_tag;
