@@ -100,10 +100,45 @@ void wsov_remove_live_surface(struct wsov_cell *cell,
 	free(entry);
 }
 
+static void wsov_refresh_live_surface_offset(struct wlr_surface *surface,
+											 int sx, int sy, void *data) {
+	struct wsov_cell *cell = data;
+	if (!cell || !surface)
+		return;
+
+	for (int i = 0; i < cell->live_surface_count; i++) {
+		struct wsov_live_surface *entry = cell->live_surfaces[i];
+		if (entry->surface == surface) {
+			entry->sx = sx;
+			entry->sy = sy;
+			return;
+		}
+	}
+}
+
+static void wsov_refresh_live_surface_offsets(Client *client,
+											  struct wsov_cell *cell) {
+	if (!client || !cell)
+		return;
+
+	struct wlr_surface *surface = client_surface(client);
+	if (!surface)
+		return;
+	wlr_surface_for_each_surface(surface, wsov_refresh_live_surface_offset,
+								 cell);
+}
+
 void wsov_live_surface_commit(struct wl_listener *listener, void *data) {
 	struct wsov_live_surface *entry = wl_container_of(listener, entry, commit);
 	Monitor *m = entry->client ? entry->client->mon : NULL;
 	struct wsov_state *previous = wsov_enter_state(m);
+	/*
+	 * A client can move its subsurfaces while committing a resize. The live
+	 * projection caches each surface's position relative to the root, so
+	 * refresh those offsets before the next layout pass. Rebuilding here would
+	 * be unnecessarily expensive for ordinary content commits.
+	 */
+	wsov_refresh_live_surface_offsets(entry->client, entry->cell);
 	wsov_mark_live_layout_dirty();
 	wsov_leave_state(previous);
 }
