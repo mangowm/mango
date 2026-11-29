@@ -102,7 +102,10 @@ void wsov_remove_live_surface(struct wsov_cell *cell,
 
 void wsov_live_surface_commit(struct wl_listener *listener, void *data) {
 	struct wsov_live_surface *entry = wl_container_of(listener, entry, commit);
+	Monitor *m = entry->client ? entry->client->mon : NULL;
+	struct wsov_state *previous = wsov_enter_state(m);
 	wsov_mark_live_layout_dirty();
+	wsov_leave_state(previous);
 }
 
 void wsov_live_surface_destroy(struct wl_listener *listener, void *data) {
