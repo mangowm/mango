@@ -1,7 +1,7 @@
 #include "mango/workspace_overview/workspace_overview_internal.h"
 
-bool workspace_overview_handle_key(uint32_t sym) {
-	if (!workspace_overview_is_active())
+static bool wsov_handle_key_impl(uint32_t sym) {
+	if (!workspace_overview_is_active_on(wsov.mon))
 		return false;
 
 	switch (sym) {
@@ -37,6 +37,16 @@ bool workspace_overview_handle_key(uint32_t sym) {
 	default:
 		return false;
 	}
+}
+
+bool workspace_overview_handle_key(uint32_t sym) {
+	Monitor *m = server.selected_monitor;
+	if (!workspace_overview_is_active_on(m))
+		return false;
+	struct wsov_state *previous = wsov_enter_state(m);
+	bool handled = wsov_handle_key_impl(sym);
+	wsov_leave_state(previous);
+	return handled;
 }
 
 static bool wsov_cell_uses_scroller(const struct wsov_cell *cell) {
@@ -105,8 +115,8 @@ void wsov_sloppy_focus_at(double x, double y) {
 		wsov.scroller_focus_lock = true;
 }
 
-void workspace_overview_handle_motion(double x, double y) {
-	if (!workspace_overview_is_active() || wsov.closing)
+static void wsov_handle_motion_impl(double x, double y) {
+	if (!workspace_overview_is_active_on(wsov.mon) || wsov.closing)
 		return;
 
 	if (wsov_set_target_from_point(x, y)) {
@@ -168,9 +178,19 @@ void workspace_overview_handle_motion(double x, double y) {
 	wlr_output_schedule_frame(wsov.mon->wlr_output);
 }
 
-bool workspace_overview_handle_button(
-	const struct wlr_pointer_button_event *event) {
-	if (!workspace_overview_is_active())
+void workspace_overview_handle_motion(double x, double y) {
+	struct wsov_state *state = wsov_pointer_state(x, y);
+	if (!state)
+		return;
+	struct wsov_state *previous = wsov_current;
+	wsov_current = state;
+	wsov_handle_motion_impl(x, y);
+	wsov_leave_state(previous);
+}
+
+static bool
+wsov_handle_button_impl(const struct wlr_pointer_button_event *event) {
+	if (!workspace_overview_is_active_on(wsov.mon))
 		return false;
 	if (wsov.closing) {
 		if (event->state == WL_POINTER_BUTTON_STATE_RELEASED)
@@ -208,7 +228,8 @@ bool workspace_overview_handle_button(
 		bool has_drag_client = item != NULL;
 
 		wsov_refresh_target_selection();
-		if (!workspace_overview_is_active() || wsov.closing)
+		if (!wsov_current || !workspace_overview_is_active_on(wsov.mon) ||
+			wsov.closing)
 			return true;
 
 		cell = wsov_cell_for_tag(wsov.source_tag);
@@ -250,9 +271,21 @@ bool workspace_overview_handle_button(
 	return true;
 }
 
-bool workspace_overview_handle_axis(
-	const struct wlr_pointer_axis_event *event) {
-	if (!workspace_overview_is_active())
+bool workspace_overview_handle_button(
+	const struct wlr_pointer_button_event *event) {
+	struct wsov_state *state =
+		wsov_pointer_state(server.cursor->x, server.cursor->y);
+	if (!state)
+		return false;
+	struct wsov_state *previous = wsov_current;
+	wsov_current = state;
+	bool handled = wsov_handle_button_impl(event);
+	wsov_leave_state(previous);
+	return handled;
+}
+
+static bool wsov_handle_axis_impl(const struct wlr_pointer_axis_event *event) {
+	if (!workspace_overview_is_active_on(wsov.mon))
 		return false;
 	if (wsov.closing || !event)
 		return true;
@@ -275,4 +308,17 @@ bool workspace_overview_handle_axis(
 
 	wsov_apply_scroll_wheel(notches, now);
 	return true;
+}
+
+bool workspace_overview_handle_axis(
+	const struct wlr_pointer_axis_event *event) {
+	struct wsov_state *state =
+		wsov_pointer_state(server.cursor->x, server.cursor->y);
+	if (!state)
+		return false;
+	struct wsov_state *previous = wsov_current;
+	wsov_current = state;
+	bool handled = wsov_handle_axis_impl(event);
+	wsov_leave_state(previous);
+	return handled;
 }

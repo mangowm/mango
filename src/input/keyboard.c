@@ -725,7 +725,8 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 	int32_t handled = 0;
 	uint32_t mods = wlr_keyboard_get_modifiers(group->keyboard);
-	bool wsov_active = !server.session_locked && workspace_overview_is_active();
+	bool wsov_active = !server.session_locked &&
+					   workspace_overview_is_active_on(server.selected_monitor);
 	bool wsov_intercepts_keyboard = wsov_active && !server.exclusive_focus;
 
 	wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
@@ -847,7 +848,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 #endif
 		;
 	/* passed keys don't get repeated */
-	if (!workspace_overview_is_active() && pass && syms)
+	if (!wsov_active && pass && syms)
 		hit_global = keyboard_process_global_keypress(
 			last_surface, group->keyboard, event, mods, syms[0], keycode);
 

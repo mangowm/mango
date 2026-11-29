@@ -200,7 +200,7 @@ void wsov_destroy_layer_previews(struct wsov_cell *cell) {
 }
 
 void wsov_refresh_layer_previews(void) {
-	if (!workspace_overview_is_active())
+	if (!wsov_is_active())
 		return;
 	for (int i = 0; i < wsov.cell_count; i++)
 		wsov_destroy_layer_previews(&wsov.cells[i]);
