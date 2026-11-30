@@ -50,13 +50,8 @@ bind=SUPER+ALT+Escape,leaveoverview,
 | `enteroverview` | - | Enter the standard overview. |
 | `leaveoverview` | - | Leave the overview. |
 
-The default configuration also provides four-finger swipe gestures for entering
-and leaving the overview:
-
-```ini
-gesturebind=none,up,4,enteroverview
-gesturebind=none,down,4,leaveoverview
-```
+The default configuration binds four-finger swipe gestures to the workspace
+overview instead of the standard overview.
 
 ### Configuration
 
@@ -164,6 +159,14 @@ bind=SUPER+ALT,Escape,leaveworkspaceoverview,
 | `toggleworkspaceoverview` | Toggle the workspace overview. `all` includes empty tags, `occupied` shows occupied tags only, and `scroll_all` / `scroll_occupied` use the corresponding scrolling layout. |
 | `enterworkspaceoverview` | Enter the workspace overview with `all`, `occupied`, `scroll_all`, or `scroll_occupied`. |
 | `leaveworkspaceoverview` | Leave the workspace overview without selecting a workspace. |
+
+The default configuration binds four-finger up and down swipes to these
+commands:
+
+```ini
+gesturebind=none,up,4,enterworkspaceoverview
+gesturebind=none,down,4,leaveworkspaceoverview
+```
 
 `toggleworkspaceoverview` and `enterworkspaceoverview` can reverse an in-progress
 exit directly from its current zoom position. Toggling during the enter

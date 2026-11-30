@@ -13,6 +13,10 @@ bool workspace_overview_pointer_is_pressed(void);
 int32_t toggle_workspace_overview(const Arg *arg);
 int32_t enter_workspace_overview(const Arg *arg);
 int32_t leave_workspace_overview(const Arg *arg);
+bool workspace_overview_gesture_begin(Monitor *m, bool closing);
+void workspace_overview_gesture_set_progress(Monitor *m, double progress);
+void workspace_overview_gesture_finish(Monitor *m, bool closing);
+void workspace_overview_gesture_cancel(Monitor *m, bool closing);
 
 bool workspace_overview_handle_button(
 	const struct wlr_pointer_button_event *event);

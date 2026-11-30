@@ -19,6 +19,7 @@
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/switcher/switcher.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <scenefx/types/wlr_scene.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_cursor.h>
@@ -112,6 +113,8 @@ struct SwipeDrive {
 	double max_delta;
 	int32_t (*func)(const Arg *);
 	Arg arg;
+	bool workspace_overview;
+	bool workspace_overview_closing;
 };
 
 static struct SwipeDrive swipe_drive;
@@ -143,9 +146,18 @@ static bool swipe_func_is_view(FuncType func) {
 	return view_opposite_func(func) != NULL;
 }
 
+static bool swipe_func_is_workspace_overview(FuncType func) {
+	return func == toggle_workspace_overview ||
+		   func == enter_workspace_overview || func == leave_workspace_overview;
+}
+
 static bool swipe_func_is_overview(FuncType func) {
 	return func == toggle_overview || func == enter_overview ||
-		   func == leave_overview;
+		   func == leave_overview || swipe_func_is_workspace_overview(func);
+}
+
+static bool swipe_workspace_overview_active(Monitor *m) {
+	return m && (m->is_ws_overview || m->workspace_overview);
 }
 
 static bool swipe_layout_is_scroller(Monitor *m, bool *vertical) {
@@ -200,6 +212,17 @@ static bool swipe_func_drivable(FuncType func, const Arg *arg, uint32_t motion,
 		if (motion != SWIPE_UP && motion != SWIPE_DOWN)
 			return false;
 		return m->isoverview;
+	}
+
+	if (swipe_func_is_workspace_overview(func)) {
+		if (!config.animations || (motion != SWIPE_UP && motion != SWIPE_DOWN))
+			return false;
+		if (func == toggle_workspace_overview)
+			return swipe_workspace_overview_active(m) ? motion == SWIPE_DOWN
+													  : motion == SWIPE_UP;
+		if (func == enter_workspace_overview)
+			return !swipe_workspace_overview_active(m) && motion == SWIPE_UP;
+		return swipe_workspace_overview_active(m) && motion == SWIPE_DOWN;
 	}
 
 	return false;
@@ -300,6 +323,13 @@ static void swipe_drive_apply(Monitor *m, double p) {
 	}
 
 	request_fresh_all_monitors();
+}
+
+static void swipe_drive_apply_workspace_overview(Monitor *m, double p) {
+	if (!m)
+		return;
+	workspace_overview_gesture_set_progress(
+		m, swipe_drive.workspace_overview_closing ? 1.0 - p : p);
 }
 
 static bool swipe_drive_pan_target(Monitor *m, double offset, Client **out) {
@@ -512,6 +542,30 @@ static bool swipe_drive_begin(uint32_t fingers) {
 		return true;
 	}
 
+	if (swipe_func_is_workspace_overview(exec_func)) {
+		bool closing = exec_func == leave_workspace_overview ||
+					   (exec_func == toggle_workspace_overview &&
+						swipe_workspace_overview_active(m));
+		swipe_drive_freeze(m);
+		exec_func(&exec_arg);
+		if (!workspace_overview_gesture_begin(m, closing)) {
+			swipe_drive_unfreeze();
+			swipe_drive_log_state(m, "workspace overview did not open", false,
+								  sel_before);
+			return true;
+		}
+
+		swipe_drive.workspace_overview = true;
+		swipe_drive.workspace_overview_closing = closing;
+		swipe_drive.active = true;
+		swipe_drive_apply_workspace_overview(m, 0.0);
+		swipe_drive_log_state(m,
+							  closing ? "closing workspace overview"
+									  : "opening workspace overview",
+							  false, sel_before);
+		return true;
+	}
+
 	swipe_drive_freeze(m);
 	exec_func(&exec_arg);
 
@@ -569,6 +623,9 @@ static bool swipe_drive_fire_opposite(void) {
 	} else if (swipe_drive.func == leave_overview) {
 		enter_overview(&swipe_drive.arg);
 		swipe_drive.func = enter_overview;
+	} else if (swipe_func_is_workspace_overview(swipe_drive.func)) {
+		workspace_overview_gesture_cancel(
+			swipe_drive.mon, swipe_drive.workspace_overview_closing);
 	} else {
 		return false;
 	}
@@ -651,6 +708,16 @@ static bool swipe_drive_update(uint32_t fingers, uint32_t time) {
 		double raw = ((axis - swipe_drive.base) / distance) * extent;
 		double offset = swipe_drive_pan_offset(m, raw);
 		swipe_drive_apply_pan(m, offset);
+		return true;
+	}
+
+	if (swipe_drive.workspace_overview) {
+		double p = delta / distance;
+		if (p < 0.0)
+			p = 0.0;
+		if (p > 1.0)
+			p = 1.0;
+		swipe_drive_apply_workspace_overview(m, p);
 		return true;
 	}
 
@@ -767,20 +834,26 @@ static void swipe_drive_end(void) {
 		swipe_drive_unfreeze();
 
 		if (commit) {
-			Client *c = NULL;
 			mango_error(true, WLR_DEBUG,
 						"swipe drive: commit, p=%.2f speed=%.1f\n", p,
 						swipe_drive.avg_speed);
-			wl_list_for_each(c, &server.clients, link) {
-				if (c->mon != m || !c->animation.running ||
-					!c->need_output_flush)
-					continue;
-				if (c->animation.action != TAG && c->animation.action != MOVE &&
-					c->animation.action != OVERVIEW && !c->animation.tagining &&
-					!c->animation.tagouting)
-					continue;
+			if (swipe_drive.workspace_overview) {
+				workspace_overview_gesture_finish(
+					m, swipe_drive.workspace_overview_closing);
+			} else {
+				Client *c = NULL;
+				wl_list_for_each(c, &server.clients, link) {
+					if (c->mon != m || !c->animation.running ||
+						!c->need_output_flush)
+						continue;
+					if (c->animation.action != TAG &&
+						c->animation.action != MOVE &&
+						c->animation.action != OVERVIEW &&
+						!c->animation.tagining && !c->animation.tagouting)
+						continue;
 
-				client_animation_resume(c, 1.0 - p);
+					client_animation_resume(c, 1.0 - p);
+				}
 			}
 			request_fresh_all_monitors();
 			if (!config.animations)
