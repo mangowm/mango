@@ -119,7 +119,7 @@ def main() -> None:
                     title = json.loads(directory_meta.read_text(encoding="utf-8")).get("title")
                 section = title or "General"
                 sidebar.append(f"## {section}")
-            sidebar.append(f"- [[{names[page]}|{titles[page]}]]")
+            sidebar.append(f"- [[{titles[page]}|{names[page]}]]")
 
     (WIKI_DIR / "_Sidebar.md").write_text("\n".join(sidebar) + "\n", encoding="utf-8")
 
