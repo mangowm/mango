@@ -23,7 +23,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          token: ${{ github.token }}
           ref: main
 
       - name: Fetch tags for versioned docs
@@ -39,7 +38,7 @@ jobs:
 
       - name: Sync docs
         run: |
-          TARGET=website/apps/docs/content
+          TARGET='website/apps/docs/content/wm'
           rm -rf "$TARGET"
           mkdir -p "$TARGET"
 
@@ -66,22 +65,23 @@ jobs:
             git worktree remove /tmp/docs-"$tag"
           done
 
-          # Generate root version index
+          # write version index
           {
             echo "(git)"
             for tag in $tags; do
-              echo "v${tag#v}"
+              name="v${tag#v}"
+              [ -d "$TARGET/$name" ] && echo "$name"
             done
-          } | jq -Rn '[inputs | select(length > 0)] | {pages: .}' > "$TARGET/meta.json"
+          } | jq -Rn \
+            --arg title "wm" \
+            --arg description "Compositor" \
+            '[inputs | select(length > 0)] |
+             {title: $title, description: $description, root: true, pages: .}' \
+            > "$TARGET/meta.json"
 
-      - name: Normalize docs links
+      - name: Format docs
         run: |
-          TARGET="$PWD/website/apps/docs/content"
-
-          find "$TARGET" -type f \( -name '*.md' -o -name '*.mdx' \) -exec sed -i \
-            -e 's#](/docs/#](/#g' \
-            -e 's#href="/docs/#href="/#g' {} +
-
+          TARGET="$PWD/website/apps/docs/content/wm"
           (cd "$RUNNER_TEMP" && npx --yes oxfmt "$TARGET")
 
       - name: Commit and push
@@ -89,8 +89,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add apps/docs/content
+          git add "apps/docs/content/wm"
           git diff --staged --quiet || git commit \
             -m "docs: content update from mangowm/mango" \
             -m "${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}"
+
+          # avoid racing the other docs sync
+          git pull --rebase origin main
           git push
