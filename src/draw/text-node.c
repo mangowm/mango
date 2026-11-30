@@ -118,7 +118,7 @@ static void rect_apply_border(struct wlr_scene_rect *border[4],
 		border_width = height / 2;
 	}
 
-	if (border_width <= 0) {
+	if (border_width == 0) {
 		for (int32_t i = 0; i < 4; i++) {
 			wlr_scene_rect_set_size(border[i], 0, 0);
 		}
