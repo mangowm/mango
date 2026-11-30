@@ -88,7 +88,6 @@ void wsov_begin_drag_floating(Client *c) {
 
 	wsov.drag_was_floating = c->isfloating;
 	wsov.drag_was_drag_to_tile = c->drag_to_tile;
-	wsov.drag_saved_float_geom = c->float_geom;
 	if (c->isfloating)
 		return;
 
@@ -101,7 +100,14 @@ void wsov_begin_drag_floating(Client *c) {
 
 	c->drag_to_tile = true;
 	exit_scroller_stack(c);
-	client_set_floating(c, 1, false);
+	/*
+	 * Do not use client_set_floating() here. It resizes the client to
+	 * float_geom, which feeds an unrelated configure to the client while the
+	 * overview is dragging a scaled preview.
+	 */
+	c->isfloating = 1;
+	/* Preserve the arrange side effect of client_set_floating(). */
+	arrange(c->mon, false, false);
 	c->old_stack_inner_per = 0.0f;
 	c->old_master_inner_per = 0.0f;
 	set_size_per(c->mon, c, false);
@@ -111,12 +117,8 @@ void wsov_begin_drag_floating(Client *c) {
 void wsov_restore_drag_floating(void) {
 	Client *c = wsov.drag_client;
 	if (wsov.drag_floating_changed && c) {
-		c->float_geom = wsov.drag_saved_float_geom;
 		c->drag_to_tile = wsov.drag_was_drag_to_tile;
-		if (c->mon && c->isfloating)
-			client_set_floating(c, 0, false);
-		else
-			c->isfloating = 0;
+		c->isfloating = 0;
 	}
 	if (c && c->mon) {
 		if (wsov.drag_was_maximizescreen)
@@ -129,7 +131,6 @@ void wsov_restore_drag_floating(void) {
 	wsov.drag_was_drag_to_tile = false;
 	wsov.drag_was_fullscreen = false;
 	wsov.drag_was_maximizescreen = false;
-	wsov.drag_saved_float_geom = (struct wlr_box){0};
 }
 
 bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
@@ -215,10 +216,13 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 void wsov_cancel_drag(void) {
 	bool had_drag =
 		wsov.pressed || wsov.moved || wsov.has_drag_client || wsov.drag_tree;
+	bool restore_layout = wsov.drag_floating_changed;
 	uint32_t return_tag = wsov.drag_return_tag;
 	wsov_hide_drop_indicator();
 	wsov_restore_drag_floating();
 	wsov_destroy_drag_live();
+	if (restore_layout && wsov.mon)
+		arrange(wsov.mon, false, false);
 	wsov.pressed = false;
 	wsov.moved = false;
 	wsov.has_drag_client = false;
@@ -475,8 +479,6 @@ void wsov_finish_drop(double x, double y) {
 	uint32_t mods = keyboard_hard_modifiers();
 	Client *over_client = over ? over->client : NULL;
 
-	wsov_restore_drag_floating();
-
 	if (!c->isglobal && target_tag != wsov.source_tag) {
 		if (mods & WLR_MODIFIER_CTRL)
 			c->tags = target_bit;
@@ -490,9 +492,14 @@ void wsov_finish_drop(double x, double y) {
 		if (old_tags != c->tags)
 			client_reparent_group(c);
 	}
-	clear_fullscreen_for_incoming_tiled_client(c);
 
+	/*
+	 * Arrange the target view while the dragged client is still floating, then
+	 * restore it immediately before the explicit drop placement.
+	 */
 	client_view_on_monitor(&(Arg){.ui = target_bit}, false, wsov.mon, false);
+	wsov_restore_drag_floating();
+	clear_fullscreen_for_incoming_tiled_client(c);
 	if (over_client &&
 		(over_client->isfullscreen || over_client->ismaximizescreen)) {
 		if (over_client->isfullscreen)

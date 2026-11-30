@@ -263,7 +263,6 @@ struct wsov_state {
 	bool drag_was_drag_to_tile;
 	bool drag_was_fullscreen;
 	bool drag_was_maximizescreen;
-	struct wlr_box drag_saved_float_geom;
 
 	/* Primary workspace-strip coordinate shown at the viewport origin. */
 	double scroll_offset;
