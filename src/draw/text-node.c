@@ -120,9 +120,13 @@ static void rect_apply_border(struct wlr_scene_rect *border[4],
 
 	if (border_width == 0) {
 		for (int32_t i = 0; i < 4; i++) {
-			wlr_scene_rect_set_size(border[i], 0, 0);
+			wlr_scene_node_set_enabled(&border[i]->node, false);
 		}
 		return;
+	} else {
+		for (int32_t i = 0; i < 4; i++) {
+			wlr_scene_node_set_enabled(&border[i]->node, true);
+		}
 	}
 
 	int32_t inner_h = height - 2 * border_width;
