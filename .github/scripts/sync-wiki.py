@@ -11,37 +11,56 @@ TITLE_RE = re.compile(r"(?m)^title:\s*(.+?)\s*$")
 LINK_RE = re.compile(r"(!?\[[^\]]*\]\()([^)#]+)(#[^)]*)?(\))")
 
 
-def read_pages(directory: Path) -> list[tuple[Path | None, str | None]]:
-    """Read pages in metadata order and preserve section markers."""
+def read_pages(directory: Path, labels: dict[Path, str], level: int = 2, parent: str | None = None) -> list[str]:
+    """Return the sidebar lines for a docs directory. Each folder adds one heading level."""
     meta_path = directory / "meta.json"
-    if not meta_path.exists():
-        return [(path, None) for path in sorted(directory.glob("*.md"))]
+    metadata = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    items = metadata.get("pages") or [path.stem for path in sorted(directory.glob("*.md"))]
 
-    metadata = json.loads(meta_path.read_text(encoding="utf-8"))
-    entries: list[tuple[Path | None, str | None]] = []
+    title = metadata.get("title")
+    has_markers = any(item.startswith("---") and item.endswith("---") for item in items)
+    heading = None
+    if not has_markers and directory != DOCS_DIR and title and title != parent:
+        heading = f"{'#' * level} {title}"
+        level += 1
+        parent = title
 
-    for item in metadata.get("pages", []):
-        # A ---label--- entry in meta.json starts a sidebar section.
+    groups: list[tuple[str | None, list[str]]] = []
+    body: list[str] = []
+    section = None
+
+    for item in items:
         if item.startswith("---") and item.endswith("---"):
-            heading = item[3:-3].strip()
-            if heading:
-                entries.append((None, heading))
+            groups.append((heading, body))
+            section = item[3:-3].strip()
+            heading = f"{'#' * level} {section}" if section else None
+            parent = section or parent
+            body = []
             continue
 
         page = directory / f"{item}.md"
         if page.is_file():
-            entries.append((page, None))
+            body.append(labels[page])
+            continue
 
-    # Nested metadata titles label sections when the page list has no markers.
-    has_headings = any(page is None for page, _ in entries)
-    if directory != DOCS_DIR and not has_headings and metadata.get("title"):
-        entries.insert(0, (None, metadata["title"]))
+        subdir = directory / item
+        if item != "patches" and subdir.is_dir():
+            body.extend(read_pages(subdir, labels, level + 1 if section else level, parent))
 
-    return entries
+    groups.append((heading, body))
+
+    lines: list[str] = []
+    for group_heading, group_body in groups:
+        if not group_body:
+            continue
+        if group_heading:
+            lines.append(group_heading)
+        lines.extend(group_body)
+    return lines
 
 
 def read_title(page: Path, text: str) -> str:
-    """Read the required title used as the sidebar label."""
+    """Read the page title for the sidebar label."""
     frontmatter = FRONTMATTER_RE.match(text)
     title = TITLE_RE.search(frontmatter.group(0)) if frontmatter else None
     if not title:
@@ -69,13 +88,8 @@ def rewrite_links(text: str, path_to_name: dict[str, str]) -> str:
 
 
 def main() -> None:
-    entries = read_pages(DOCS_DIR)
-    for directory in sorted(DOCS_DIR.iterdir()):
-        if directory.is_dir() and directory.name != "patches":
-            entries.extend(read_pages(directory))
-
     pages = sorted(page for page in DOCS_DIR.rglob("*.md") if "patches" not in page.relative_to(DOCS_DIR).parts)
-    # Keep names based on source paths so nested files with the same stem stay distinct.
+    # Keep names from source paths so nested files with the same stem stay distinct.
     names = {
         page: "Home" if page.stem == "index" else "-".join(page.relative_to(DOCS_DIR).with_suffix("").parts)
         for page in pages
@@ -100,26 +114,22 @@ def main() -> None:
         text = rewrite_links(text, path_to_name)
         (WIKI_DIR / f"{names[page]}.md").write_text(text, encoding="utf-8")
 
+    labels = {page: f"- [[{titles[page]}|{names[page]}]]" for page in pages}
+    lines = read_pages(DOCS_DIR, labels)
+    meta_path = DOCS_DIR / "meta.json"
+    listed = json.loads(meta_path.read_text(encoding="utf-8")).get("pages", []) if meta_path.exists() else []
+    for directory in sorted(DOCS_DIR.iterdir()):
+        if directory.is_dir() and directory.name != "patches" and directory.name not in listed:
+            lines.extend(read_pages(directory, labels))
+
+    if lines and lines[0].startswith("- "):
+        lines.insert(0, "## General")
+
     sidebar: list[str] = []
-    section = None
-    for page, heading in entries:
-        if heading is not None:
-            # Metadata headings apply to following pages until the next marker.
-            if sidebar:
-                sidebar.append("")
-            sidebar.append(f"## {heading}")
-            section = heading
-        elif page is not None:
-            if section is None:
-                if sidebar:
-                    sidebar.append("")
-                directory_meta = page.parent / "meta.json"
-                title = None
-                if directory_meta.exists() and page.parent != DOCS_DIR:
-                    title = json.loads(directory_meta.read_text(encoding="utf-8")).get("title")
-                section = title or "General"
-                sidebar.append(f"## {section}")
-            sidebar.append(f"- [[{names[page]}|{titles[page]}]]")
+    for line in lines:
+        if line.startswith("#") and sidebar:
+            sidebar.append("")
+        sidebar.append(line)
 
     (WIKI_DIR / "_Sidebar.md").write_text("\n".join(sidebar) + "\n", encoding="utf-8")
 
