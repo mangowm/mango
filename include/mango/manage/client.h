@@ -93,6 +93,8 @@ struct Client {
 		struct wlr_xwayland_surface *xwayland;
 	} surface;
 	struct wl_listener commit;
+	struct wl_listener wayland_commit;
+	bool wayland_scaling_initialized;
 	struct wl_listener map;
 	struct wl_listener maximize;
 	struct wl_listener minimize;
@@ -254,6 +256,7 @@ struct Client {
 
 void client_update_geometry(Client *c);
 void client_init_xwayland(Client *c);
+void client_init_wayland_scaling(Client *c);
 bool client_init_unmanaged(Client *c);
 void client_park(Client *c);
 void client_unpark(Client *c, Client *anchor);
@@ -307,6 +310,7 @@ void client_set_border_color(Client *c, const float color[4]);
 void client_set_state_colors(Client *c, const float border_color[4],
 							 const float dim_color[4]);
 void client_set_scale(struct wlr_surface *s, float scale);
+void client_update_wayland_filter(Client *c);
 
 /*
  * Clips the XWayland root surface via source_box.

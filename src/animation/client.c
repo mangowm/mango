@@ -1483,6 +1483,7 @@ void client_animation_next_tick(Client *c) {
 			c->animation.tagouted = true;
 			c->animation.current = c->geom;
 			client_set_clip(c, 1.0f);
+			client_update_wayland_filter(c);
 		} else {
 			/* Snap to the final box: an interpolated one can be a pixel off,
 			 * which leaves X11 content stretched (blurry). */
@@ -1613,6 +1614,7 @@ void client_set_finish_geometry(Client *c) {
 	c->animation.current = c->animainit_geom = c->animation.initial =
 		c->pending = c->current = c->geom;
 	client_set_clip(c, 1.0);
+	client_update_wayland_filter(c);
 	c->need_output_flush = false;
 }
 void client_animation_set_progress(Client *c, double p) {

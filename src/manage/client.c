@@ -421,6 +421,12 @@ void client_set_scale(struct wlr_surface *s, float scale) {
 	wlr_surface_set_preferred_buffer_scale(s, (int32_t)ceilf(scale));
 }
 
+static int32_t wayland_device_length(int32_t length, int32_t offset,
+									 float scale) {
+	return (int32_t)roundf((float)(offset + length) * scale) -
+		   (int32_t)roundf((float)offset * scale);
+}
+
 /*
  * Clips the XWayland root surface via source_box.
  *
@@ -2338,6 +2344,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	mango_scene_node_set(&c->scene->node, c->type, c);
 
 	client_init_xwayland(c);
+	client_init_wayland_scaling(c);
 
 #ifdef XWAYLAND
 	if (client_is_x11(c))
@@ -2710,6 +2717,10 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 		}
 	}
 #endif
+	if (!client_is_x11(c) && c->wayland_scaling_initialized) {
+		wl_list_remove(&c->wayland_commit.link);
+		c->wayland_scaling_initialized = false;
+	}
 
 	if (client_is_unmanaged(c)) {
 #ifdef XWAYLAND
@@ -2981,6 +2992,82 @@ void iter_xdg_scene_buffers(struct wlr_scene_buffer *buffer, int32_t sx,
 	if (config.blur && c && !c->no_blur) {
 		client_sync_blur_optimized(c);
 	}
+}
+
+static void client_wayland_buffer_update_filter(
+	struct wlr_scene_buffer *buffer, int32_t sx, int32_t sy, void *data) {
+	Client *c = data;
+	if (!buffer->buffer || !c->mon || !c->mon->wlr_output) {
+		return;
+	}
+
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (!scene_surface) {
+		return;
+	}
+
+	struct wlr_fbox src = buffer->src_box;
+	if (wlr_fbox_empty(&src)) {
+		src = (struct wlr_fbox){
+			.x = 0,
+			.y = 0,
+			.width = buffer->buffer->width,
+			.height = buffer->buffer->height,
+		};
+	}
+
+	struct wlr_fbox oriented;
+	wlr_fbox_transform(&oriented, &src, buffer->transform,
+					   buffer->buffer->width, buffer->buffer->height);
+
+	int32_t dst_w = buffer->dst_width > 0 ? buffer->dst_width
+										 : (int32_t)ceilf(oriented.width);
+	int32_t dst_h = buffer->dst_height > 0 ? buffer->dst_height
+										  : (int32_t)ceilf(oriented.height);
+	float scale = c->mon->wlr_output->scale > 0.f
+					  ? c->mon->wlr_output->scale
+					  : 1.f;
+	int32_t device_w =
+		wayland_device_length(dst_w, sx - c->mon->m.x, scale);
+	int32_t device_h =
+		wayland_device_length(dst_h, sy - c->mon->m.y, scale);
+
+	float overhang_w = (float)device_w - oriented.width;
+	float overhang_h = (float)device_h - oriented.height;
+	bool large_mismatch = overhang_w > 2.f || overhang_h > 2.f;
+	bool rounding = overhang_w > 0.01f || overhang_h > 0.01f;
+	wlr_scene_buffer_set_filter_mode(
+		buffer, !large_mismatch && rounding ? WLR_SCALE_FILTER_NEAREST
+										   : WLR_SCALE_FILTER_BILINEAR);
+}
+
+void client_update_wayland_filter(Client *c) {
+	if (!c || client_is_x11(c) || !c->scene_surface || !c->mon) {
+		return;
+	}
+	wlr_scene_node_for_each_buffer(
+		&c->scene_surface->node, client_wayland_buffer_update_filter, c);
+}
+
+static void handle_wayland_surface_commit(struct wl_listener *listener,
+										  void *data) {
+	Client *c = wl_container_of(listener, c, wayland_commit);
+	client_update_wayland_filter(c);
+}
+
+void client_init_wayland_scaling(Client *c) {
+	if (!c || client_is_x11(c) || c->type != XDGShell) {
+		return;
+	}
+	if (c->wayland_scaling_initialized) {
+		client_update_wayland_filter(c);
+		return;
+	}
+	LISTEN(&client_surface(c)->events.commit, &c->wayland_commit,
+		   handle_wayland_surface_commit);
+	c->wayland_scaling_initialized = true;
+	client_update_wayland_filter(c);
 }
 
 void scene_buffer_apply_opacity(struct wlr_scene_buffer *buffer, int32_t sx,
