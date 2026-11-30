@@ -22,7 +22,7 @@ previews.
 
 The keybindings below are examples; replace the shortcuts with ones that are
 free in your configuration. For the complete dispatcher reference, see
-[Keybindings](/docs/bindings/keys).
+[Keybindings](/wm/bindings/keys).
 
 ## Overview
 
@@ -116,7 +116,7 @@ jump_labels=HJKLASDFGQWERTYUIOPZXCVBNM
 
 Hint colors, border, padding, corner radius, and font use the
 `jump_label_decorate_*` settings. See
-[Overview Jump Mode](/docs/visuals/theming#overview-jump-mode) for the complete
+[Overview Jump Mode](/wm/visuals/theming#overview-jump-mode) for the complete
 list.
 
 ## Workspace Overview
@@ -137,7 +137,7 @@ possible. Scrolling and workspace-selection movement use
 workspace layout changes; there is no separate layout animation.
 
 Wheel scrolling uses the
-[workspace overview scroll deceleration options](/docs/configuration/input#workspace-overview-scroll-deceleration).
+[workspace overview scroll deceleration options](/wm/configuration/input#workspace-overview-scroll-deceleration).
 
 Each tag preview mirrors its workspace, including the background wallpaper and
 layer-shell surfaces on the `background` and `bottom` layers, such as status
@@ -304,7 +304,7 @@ title_message_bar_gap=20
 
 The title message bar shows the window title on the first line and its app id
 on the second. Its decoration is shared with the switcher; see
-[Title Message Bar](/docs/visuals/theming#title-message-bar).
+[Title Message Bar](/wm/visuals/theming#title-message-bar).
 
 ## Switcher
 

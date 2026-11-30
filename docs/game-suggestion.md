@@ -3,7 +3,7 @@ title: Game Suggestions
 description: Recommended window rules and troubleshooting for games running under mangowm.
 ---
 
-Most game-specific issues can be addressed with [window rules](/docs/window-management/rules#window-rules).
+Most game-specific issues can be addressed with [window rules](/wm/window-management/rules#window-rules).
 Rules can match a Wayland application by `app_id` or a window by `title`. When both
 are present, both must match.
 
@@ -34,11 +34,11 @@ window_rule=force_tearing:1,title:Counter-Strike 2
 
 If the game offers working VSync, prefer that setting instead of forcing
 tearing. `force_tearing=1` is useful for reducing latency, but it can introduce
-visible tearing. See [Tearing (Game Mode)](/docs/configuration/monitors#tearing-game-mode)
+visible tearing. See [Tearing (Game Mode)](/wm/configuration/monitors#tearing-game-mode)
 for the full behavior matrix and graphics card compatibility notes.
 
 Use an exact `app_id` or window `title` so the rule does not affect unrelated
-windows. See [Window Rules](/docs/window-management/rules#window-rules) for
+windows. See [Window Rules](/wm/window-management/rules#window-rules) for
 matching details.
 
 ### Why does a game freeze when its window is hidden?
@@ -54,7 +54,7 @@ window_rule=force_render:1,app_id:WormsReloaded.bin.x86
 This keeps sending frame callbacks to the hidden game surface so it can continue
 rendering. It does not make a hidden window visible. The option can increase
 GPU usage, so apply it only to games affected by this problem. See the
-[window rule parameters](/docs/window-management/rules#state--behavior-parameters)
+[window rule parameters](/wm/window-management/rules#state--behavior-parameters)
 for related behavior options.
 
 ### Why does a game stutter only in fullscreen?
@@ -71,13 +71,13 @@ env=WLR_SCENE_DISABLE_DIRECT_SCANOUT,1
 Log out and back in after changing it so the environment is applied to the new
 mangowm session. Keep this workaround disabled unless you are affected: direct
 scanout is an important performance optimization. See
-[Environment Variables](/docs/configuration/basics#environment-variables) for
+[Environment Variables](/wm/configuration/basics#environment-variables) for
 how `env` entries are loaded.
 
 ### Why does the display flicker when VRR is enabled?
 
 If VRR causes flickering on the whole display, disable it in the matching
-[monitor rule](/docs/configuration/monitors#monitor-rules) and enable it only
+[monitor rule](/wm/configuration/monitors#monitor-rules) and enable it only
 for fullscreen game windows:
 
 ```ini
@@ -96,5 +96,5 @@ stays enabled on the whole output.
 > first matching rule is applied. Add `vrr:0` to your existing monitor rule
 > instead of creating a conflicting rule for the same monitor.
 
-For complete syntax and examples, see [Window Rules](/docs/window-management/rules)
-and [Monitor Rules](/docs/configuration/monitors#monitor-rules).
+For complete syntax and examples, see [Window Rules](/wm/window-management/rules)
+and [Monitor Rules](/wm/configuration/monitors#monitor-rules).
