@@ -168,6 +168,14 @@ gesturebind=none,up,4,enterworkspaceoverview
 gesturebind=none,down,4,leaveworkspaceoverview
 ```
 
+Two-finger pinch:
+
+```ini
+gesture_live=1
+gesturebind=none,inward,2,enterworkspaceoverview,all
+gesturebind=none,outward,2,leaveworkspaceoverview
+```
+
 `toggleworkspaceoverview` and `enterworkspaceoverview` can reverse an in-progress
 exit directly from its current zoom position. Toggling during the enter
 animation similarly reverses back toward the selected workspace.
