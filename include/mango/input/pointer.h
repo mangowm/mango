@@ -11,8 +11,15 @@
 /* Resize corners. */
 enum { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT };
 
-/* Trackpad swipe directions. */
-enum { SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT };
+/* Trackpad gesture directions. */
+enum {
+	SWIPE_UP,
+	SWIPE_DOWN,
+	SWIPE_LEFT,
+	SWIPE_RIGHT,
+	PINCH_INWARD = 6,
+	PINCH_OUTWARD,
+};
 
 /* Cursor states. */
 enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */

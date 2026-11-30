@@ -2463,8 +2463,15 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		trim_whitespace(arg_value5);
 
 		binding->mod = parse_mod(mod_str);
-		binding->motion = parse_direction(motion_str);
+		binding->motion = parse_gesture_direction(motion_str);
 		binding->fingers_count = atoi(fingers_count_str);
+		if (binding->motion == UNDIR) {
+			mango_error(false, WLR_ERROR,
+						"Invalid gesturebind direction: "
+						"\033[1m\033[31m%s\033[0m\n",
+						motion_str);
+			return false;
+		}
 		binding->arg.i = 0;
 		binding->arg.i2 = 0;
 		binding->arg.f = 0.0f;

@@ -701,6 +701,8 @@ int32_t parse_circle_direction(const char *str);
 
 int32_t parse_direction(const char *str);
 
+int32_t parse_gesture_direction(const char *str);
+
 int32_t parse_monitor_arg(const char *str);
 
 int32_t parse_force(const char *str);

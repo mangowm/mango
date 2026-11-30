@@ -20,6 +20,7 @@
 #include "mango/manage/monitor.h"
 #include "mango/switcher/switcher.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include <math.h>
 #include <scenefx/types/wlr_scene.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_cursor.h>
@@ -56,18 +57,24 @@ bool check_trackpad_disabled(struct wlr_pointer *pointer) {
 
 bool trackpad_enabled(void) { return !config.disable_trackpad; }
 
+static bool gesture_binding_matches(const GestureBinding *g, uint32_t motion,
+									uint32_t fingers) {
+	uint32_t mods = keyboard_hard_modifiers();
+
+	return (g->iscommonmode ||
+			(g->isdefaultmode && server.key_mode.isdefault) ||
+			(strcmp(server.key_mode.mode, g->mode) == 0)) &&
+		   CLEANMASK(mods) == CLEANMASK(g->mod) &&
+		   fingers == g->fingers_count && g->func &&
+		   (g->motion == ALLDIR || motion == g->motion);
+}
+
 static bool fire_gesture_motion(uint32_t motion, uint32_t fingers) {
 	bool handled = false;
-	uint32_t mods = keyboard_hard_modifiers();
 
 	for (int32_t ji = 0; ji < config.gesture_bindings_count; ji++) {
 		const GestureBinding *g = &config.gesture_bindings[ji];
-		if ((g->iscommonmode ||
-			 (g->isdefaultmode && server.key_mode.isdefault) ||
-			 (strcmp(server.key_mode.mode, g->mode) == 0)) &&
-			CLEANMASK(mods) == CLEANMASK(g->mod) &&
-			fingers == g->fingers_count && g->func &&
-			(g->motion == ALLDIR || motion == g->motion)) {
+		if (gesture_binding_matches(g, motion, fingers)) {
 			if (g->func == move_resize)
 				continue;
 			g->func(&g->arg);
@@ -76,6 +83,26 @@ static bool fire_gesture_motion(uint32_t motion, uint32_t fingers) {
 	}
 
 	return handled;
+}
+
+static bool pinch_find_binding(uint32_t motion, uint32_t fingers,
+							   const GestureBinding **out) {
+	for (int32_t i = 0; i < config.gesture_bindings_count; i++) {
+		const GestureBinding *g = &config.gesture_bindings[i];
+		if (g->func == move_resize)
+			continue;
+		if (gesture_binding_matches(g, motion, fingers)) {
+			if (out)
+				*out = g;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool pinch_has_binding(uint32_t fingers) {
+	return pinch_find_binding(PINCH_INWARD, fingers, NULL) ||
+		   pinch_find_binding(PINCH_OUTWARD, fingers, NULL);
 }
 
 static uint32_t swipe_opposite_motion(uint32_t motion) {
@@ -90,6 +117,9 @@ static uint32_t swipe_opposite_motion(uint32_t motion) {
 
 #define SWIPE_LOCK_DISTANCE 16
 #define SWIPE_FLICK_MAX_MS 200
+#define PINCH_SCALE_THRESHOLD 0.1
+#define PINCH_DRIVE_START_THRESHOLD 0.02
+#define PINCH_DRIVE_FULL_SCALE 2.0
 
 struct SwipeDrive {
 	bool active;
@@ -122,6 +152,25 @@ static bool swipe_active;
 static bool swipe_locked;
 static bool swipe_horizontal;
 
+struct PinchGesture {
+	bool active;
+	bool consumed;
+	bool action_executed;
+	uint32_t fingers;
+	double scale;
+};
+
+struct PinchDrive {
+	bool active;
+	Monitor *mon;
+	uint32_t motion;
+	double progress;
+	bool closing;
+};
+
+static struct PinchGesture pinch_gesture;
+static struct PinchDrive pinch_drive;
+
 bool trackpad_gesture_drag_active(void) {
 	return swipe_active && swipe_drive.drag && swipe_drive.active;
 }
@@ -146,17 +195,17 @@ static bool swipe_func_is_view(FuncType func) {
 	return view_opposite_func(func) != NULL;
 }
 
-static bool swipe_func_is_workspace_overview(FuncType func) {
+static bool gesture_func_is_workspace_overview(FuncType func) {
 	return func == toggle_workspace_overview ||
 		   func == enter_workspace_overview || func == leave_workspace_overview;
 }
 
 static bool swipe_func_is_overview(FuncType func) {
 	return func == toggle_overview || func == enter_overview ||
-		   func == leave_overview || swipe_func_is_workspace_overview(func);
+		   func == leave_overview || gesture_func_is_workspace_overview(func);
 }
 
-static bool swipe_workspace_overview_active(Monitor *m) {
+static bool gesture_workspace_overview_active(Monitor *m) {
 	return m && (m->is_ws_overview || m->workspace_overview);
 }
 
@@ -214,15 +263,15 @@ static bool swipe_func_drivable(FuncType func, const Arg *arg, uint32_t motion,
 		return m->isoverview;
 	}
 
-	if (swipe_func_is_workspace_overview(func)) {
+	if (gesture_func_is_workspace_overview(func)) {
 		if (!config.animations || (motion != SWIPE_UP && motion != SWIPE_DOWN))
 			return false;
 		if (func == toggle_workspace_overview)
-			return swipe_workspace_overview_active(m) ? motion == SWIPE_DOWN
-													  : motion == SWIPE_UP;
+			return gesture_workspace_overview_active(m) ? motion == SWIPE_DOWN
+														: motion == SWIPE_UP;
 		if (func == enter_workspace_overview)
-			return !swipe_workspace_overview_active(m) && motion == SWIPE_UP;
-		return swipe_workspace_overview_active(m) && motion == SWIPE_DOWN;
+			return !gesture_workspace_overview_active(m) && motion == SWIPE_UP;
+		return gesture_workspace_overview_active(m) && motion == SWIPE_DOWN;
 	}
 
 	return false;
@@ -295,12 +344,12 @@ static void swipe_drive_log_state(Monitor *m, const char *why, bool sel_changed,
 				(void *)sel_before, (void *)m->sel);
 }
 
-static void swipe_drive_freeze(Monitor *m) {
+static void gesture_drive_freeze(Monitor *m) {
 	server.gesture_drive_mon = m;
 	server.gesture_drive_active = true;
 }
 
-static void swipe_drive_unfreeze(void) {
+static void gesture_drive_unfreeze(void) {
 	server.gesture_drive_active = false;
 	server.gesture_drive_mon = NULL;
 }
@@ -325,11 +374,110 @@ static void swipe_drive_apply(Monitor *m, double p) {
 	request_fresh_all_monitors();
 }
 
-static void swipe_drive_apply_workspace_overview(Monitor *m, double p) {
+static void gesture_drive_apply_workspace_overview(Monitor *m, double p,
+												   bool closing) {
 	if (!m)
 		return;
-	workspace_overview_gesture_set_progress(
-		m, swipe_drive.workspace_overview_closing ? 1.0 - p : p);
+	workspace_overview_gesture_set_progress(m, closing ? 1.0 - p : p);
+}
+
+static bool pinch_func_drivable(FuncType func, Monitor *m) {
+	if (!config.animations || !config.gesture_live || !m)
+		return false;
+
+	bool active = gesture_workspace_overview_active(m);
+	if (func == toggle_workspace_overview)
+		return true;
+	if (func == enter_workspace_overview)
+		return !active || workspace_overview_is_closing_on(m);
+	return func == leave_workspace_overview && active;
+}
+
+static uint32_t pinch_motion_from_scale(double scale, double threshold) {
+	if (scale > 1.0 + threshold)
+		return PINCH_OUTWARD;
+	if (scale < 1.0 - threshold)
+		return PINCH_INWARD;
+	return UNDIR;
+}
+
+static double pinch_drive_progress(double scale, uint32_t motion) {
+	if (!isfinite(scale) || scale <= 0.0)
+		return 0.0;
+
+	bool outward = motion == PINCH_OUTWARD;
+	if ((outward && scale <= 1.0) || (!outward && scale >= 1.0))
+		return 0.0;
+
+	double distance = outward ? log(scale) : -log(scale);
+	double start = outward ? log1p(PINCH_DRIVE_START_THRESHOLD)
+						   : -log1p(-PINCH_DRIVE_START_THRESHOLD);
+	double full = log(PINCH_DRIVE_FULL_SCALE);
+	if (distance <= start || full <= start)
+		return 0.0;
+
+	double progress = (distance - start) / (full - start);
+	return CLAMP_FLOAT(progress, 0.0, 1.0);
+}
+
+static void pinch_drive_apply(void) {
+	if (!pinch_drive.active || !pinch_drive.mon)
+		return;
+	gesture_drive_apply_workspace_overview(
+		pinch_drive.mon, pinch_drive.progress, pinch_drive.closing);
+}
+
+static bool pinch_drive_begin(uint32_t motion, uint32_t fingers, double scale) {
+	Monitor *m = server.selected_monitor;
+	const GestureBinding *binding = NULL;
+	if (!m || !pinch_find_binding(motion, fingers, &binding) ||
+		!pinch_func_drivable(binding->func, m))
+		return false;
+
+	bool active = gesture_workspace_overview_active(m);
+	bool closing = binding->func == leave_workspace_overview ||
+				   (binding->func == toggle_workspace_overview && active &&
+					!workspace_overview_is_closing_on(m));
+
+	FuncType exec_func = binding->func;
+	Arg exec_arg = binding->arg;
+
+	gesture_drive_freeze(m);
+	pinch_gesture.action_executed = true;
+	exec_func(&exec_arg);
+	if (!workspace_overview_gesture_begin(m, closing)) {
+		gesture_drive_unfreeze();
+		return false;
+	}
+
+	pinch_drive.active = true;
+	pinch_drive.mon = m;
+	pinch_drive.motion = motion;
+	pinch_drive.progress = pinch_drive_progress(scale, motion);
+	pinch_drive.closing = closing;
+	pinch_drive_apply();
+	return true;
+}
+
+static bool pinch_drive_end(bool cancelled) {
+	if (!pinch_drive.active)
+		return false;
+
+	Monitor *m = pinch_drive.mon;
+	bool closing = pinch_drive.closing;
+	bool commit =
+		!cancelled && pinch_drive.progress >= config.gesture_swipe_cancel_ratio;
+
+	gesture_drive_unfreeze();
+	if (m) {
+		if (commit)
+			workspace_overview_gesture_finish(m, closing);
+		else
+			workspace_overview_gesture_cancel(m, closing);
+	}
+	request_fresh_all_monitors();
+	memset(&pinch_drive, 0, sizeof(pinch_drive));
+	return true;
 }
 
 static bool swipe_drive_pan_target(Monitor *m, double offset, Client **out) {
@@ -536,20 +684,20 @@ static bool swipe_drive_begin(uint32_t fingers) {
 		swipe_drive.base = axis;
 		swipe_drive.pan = true;
 		swipe_drive.active = true;
-		swipe_drive_freeze(m);
+		gesture_drive_freeze(m);
 		swipe_drive_apply_pan(m, 0.0);
 		swipe_drive_log_state(m, "panning scroller", false, sel_before);
 		return true;
 	}
 
-	if (swipe_func_is_workspace_overview(exec_func)) {
+	if (gesture_func_is_workspace_overview(exec_func)) {
 		bool closing = exec_func == leave_workspace_overview ||
 					   (exec_func == toggle_workspace_overview &&
-						swipe_workspace_overview_active(m));
-		swipe_drive_freeze(m);
+						gesture_workspace_overview_active(m));
+		gesture_drive_freeze(m);
 		exec_func(&exec_arg);
 		if (!workspace_overview_gesture_begin(m, closing)) {
-			swipe_drive_unfreeze();
+			gesture_drive_unfreeze();
 			swipe_drive_log_state(m, "workspace overview did not open", false,
 								  sel_before);
 			return true;
@@ -558,7 +706,7 @@ static bool swipe_drive_begin(uint32_t fingers) {
 		swipe_drive.workspace_overview = true;
 		swipe_drive.workspace_overview_closing = closing;
 		swipe_drive.active = true;
-		swipe_drive_apply_workspace_overview(m, 0.0);
+		gesture_drive_apply_workspace_overview(m, 0.0, closing);
 		swipe_drive_log_state(m,
 							  closing ? "closing workspace overview"
 									  : "opening workspace overview",
@@ -566,11 +714,11 @@ static bool swipe_drive_begin(uint32_t fingers) {
 		return true;
 	}
 
-	swipe_drive_freeze(m);
+	gesture_drive_freeze(m);
 	exec_func(&exec_arg);
 
 	if (!swipe_has_running_transition(m)) {
-		swipe_drive_unfreeze();
+		gesture_drive_unfreeze();
 		swipe_drive_log_state(m, "fired but no transition",
 							  m->sel != sel_before, sel_before);
 		mango_error(true, WLR_DEBUG,
@@ -623,7 +771,7 @@ static bool swipe_drive_fire_opposite(void) {
 	} else if (swipe_drive.func == leave_overview) {
 		enter_overview(&swipe_drive.arg);
 		swipe_drive.func = enter_overview;
-	} else if (swipe_func_is_workspace_overview(swipe_drive.func)) {
+	} else if (gesture_func_is_workspace_overview(swipe_drive.func)) {
 		workspace_overview_gesture_cancel(
 			swipe_drive.mon, swipe_drive.workspace_overview_closing);
 	} else {
@@ -717,7 +865,8 @@ static bool swipe_drive_update(uint32_t fingers, uint32_t time) {
 			p = 0.0;
 		if (p > 1.0)
 			p = 1.0;
-		swipe_drive_apply_workspace_overview(m, p);
+		gesture_drive_apply_workspace_overview(
+			m, p, swipe_drive.workspace_overview_closing);
 		return true;
 	}
 
@@ -757,7 +906,7 @@ static void swipe_drive_end(void) {
 			double raw = ((axis - swipe_drive.base) / distance) * extent;
 			double offset = swipe_drive_pan_offset(m, raw);
 
-			swipe_drive_unfreeze();
+			gesture_drive_unfreeze();
 
 			Client *target = NULL;
 			swipe_drive_pan_target(m, offset, &target);
@@ -831,7 +980,7 @@ static void swipe_drive_end(void) {
 					  delta >= distance * config.gesture_swipe_cancel_ratio ||
 					  flick;
 
-		swipe_drive_unfreeze();
+		gesture_drive_unfreeze();
 
 		if (commit) {
 			mango_error(true, WLR_DEBUG,
@@ -882,7 +1031,7 @@ void handle_cursor_swipe_begin(struct wl_listener *listener, void *data) {
 
 	keyboard_cancel_pending_release_bind();
 
-	swipe_drive_unfreeze();
+	gesture_drive_unfreeze();
 	swipe_active = true;
 	swipe_locked = false;
 	swipe_horizontal = false;
@@ -950,6 +1099,18 @@ void handle_cursor_pinch_begin(struct wl_listener *listener, void *data) {
 
 	keyboard_cancel_pending_release_bind();
 
+	if (pinch_drive.active)
+		pinch_drive_end(true);
+	memset(&pinch_gesture, 0, sizeof(pinch_gesture));
+	memset(&pinch_drive, 0, sizeof(pinch_drive));
+	pinch_gesture.active = true;
+	pinch_gesture.fingers = event->fingers;
+	pinch_gesture.scale = 1.0;
+	pinch_gesture.consumed = pinch_has_binding(event->fingers);
+
+	if (pinch_gesture.consumed)
+		return;
+
 	// Forward pinch begin event to client
 	wlr_pointer_gestures_v1_send_pinch_begin(
 		server.pointer_gestures, server.seat, event->time_msec, event->fingers);
@@ -959,6 +1120,22 @@ void handle_cursor_pinch_update(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_pinch_update_event *event = data;
 
 	if (!trackpad_enabled()) {
+		return;
+	}
+
+	if (pinch_gesture.active && pinch_gesture.consumed) {
+		pinch_gesture.scale = event->scale;
+		if (pinch_drive.active) {
+			pinch_drive.progress =
+				pinch_drive_progress(pinch_gesture.scale, pinch_drive.motion);
+			pinch_drive_apply();
+		} else if (!pinch_gesture.action_executed) {
+			uint32_t motion = pinch_motion_from_scale(
+				pinch_gesture.scale, PINCH_DRIVE_START_THRESHOLD);
+			if (motion != UNDIR)
+				pinch_drive_begin(motion, pinch_gesture.fingers,
+								  pinch_gesture.scale);
+		}
 		return;
 	}
 
@@ -972,6 +1149,23 @@ void handle_cursor_pinch_end(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_pinch_end_event *event = data;
 
 	if (!trackpad_enabled()) {
+		return;
+	}
+
+	bool consumed = pinch_gesture.active && pinch_gesture.consumed;
+	bool action_executed = pinch_gesture.action_executed;
+	uint32_t fingers = pinch_gesture.fingers;
+	double scale = pinch_gesture.scale;
+	bool drove = pinch_drive_end(event->cancelled);
+	memset(&pinch_gesture, 0, sizeof(pinch_gesture));
+
+	if (consumed) {
+		if (event->cancelled || drove || action_executed)
+			return;
+
+		uint32_t motion = pinch_motion_from_scale(scale, PINCH_SCALE_THRESHOLD);
+		if (motion != UNDIR)
+			fire_gesture_motion(motion, fingers);
 		return;
 	}
 
