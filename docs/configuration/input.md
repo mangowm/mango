@@ -44,9 +44,9 @@ Configuration for external mice.
 | Setting | Default | Description |
 | :--- | :--- | :--- |
 | `mouse_natural_scrolling` | `0` | Invert scrolling direction. |
-| `mouse_accel_profile` | `2` | Either `0` (None), `1` (Flat), `2` (Adaptive) or `3` ([Custom](https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html#the-custom-acceleration-profile)) |
+| `mouse_accel_profile` | `2` | Either `0` (None), `1` (Flat), `2` (Adaptive) or `3` (Custom) |
 | `mouse_accel_step` | `1.0` | Custom accel profile step. Between 0.0f and 255.0f. |
-| `mouse_accel_points` | `unset` | Space-separated list of points for the custom accel profile. All between 0.0f and 255.0f. |
+| `mouse_accel_points` | `unset` | Space-separated, user-defined acceleration curve. All points between 0.0f and 255.0f. |
 | `mouse_accel_speed` | `0.0` | Speed adjustment (-1.0 to 1.0). |
 | `mouse_left_handed` | `0` | Swap left and right buttons. |
 | `mouse_middle_button_emulation` | `0` | Emulate middle button. |
@@ -67,9 +67,9 @@ Specific settings for laptop trackpads. Some settings may require a relogin to t
 | `tap_to_click` | `1` | Tap to trigger a left click. |
 | `tap_and_drag` | `1` | Tap and hold to drag items. |
 | `trackpad_natural_scrolling` | `0` | Invert scrolling direction (natural scrolling). |
-| `trackpad_accel_profile` | `2` | Either `0` (None), `1` (Flat), `2` (Adaptive) or `3` ([Custom](https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html#the-custom-acceleration-profile)) |
+| `trackpad_accel_profile` | `2` | Either `0` (None), `1` (Flat), `2` (Adaptive) or `3` (Custom) |
 | `trackpad_accel_step` | `1.0` | Custom accel profile step. Between 0.0f and 255.0f. |
-| `trackpad_accel_points` | `unset` | Space-separated list of points for the custom accel profile. All between 0.0f and 255.0f. |
+| `trackpad_accel_points` | `unset` | Space-separated, user-defined acceleration curve. All points between 0.0f and 255.0f. |
 | `trackpad_accel_speed` | `0.0` | Speed adjustment (-1.0 to 1.0). |
 | `trackpad_scroll_button` | `274` | The button used for button scrolling (272–279). |
 | `trackpad_scroll_method` | `1` | `1` (Two-finger), `2` (Edge), `4` (Button). |
@@ -148,6 +148,7 @@ currently has focus). To pin a specific touch device to a fixed output, use the
   - `0` — No acceleration.
   - `1` — Flat: no dynamic acceleration. Pointer speed = original input speed × (1 + `mouse_accel_speed`).
   - `2` — Adaptive: slow movement results in less acceleration, fast movement results in more.
+  - `3` — Custom: user-defined acceleration curve. See [this](https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html#the-custom-acceleration-profile)
 
 - `button_map` values:
   - `0` — 1/2/3 finger tap maps to left / right / middle.
@@ -273,7 +274,7 @@ the XKB defaults), so a rule like `kb_layout:pt` is not affected by a global
 | Keyboard | `kb_rules` / `kb_model` | XKB rules file / model |
 | Keyboard | `repeat_rate` / `repeat_delay` | Key repeat rate / delay |
 | Pointer | `accel_speed` | Pointer speed, `-1.0` to `1.0` |
-| Pointer | `accel_profile` | `0` none, `1` flat, `2` adaptive |
+| Pointer | `accel_profile` | `0` none, `1` flat, `2` adaptive or `3` custom |
 | Pointer | `natural_scrolling` | `1` inverts scroll direction |
 | Pointer | `left_handed` | `1` swaps left/right buttons |
 | Trackpad | `tap_to_click` | `1` enables tap-to-click |
