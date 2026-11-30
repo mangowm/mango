@@ -83,10 +83,10 @@ gesturebind=none,right,4,viewprev_have_client
 # left drag -> next tag
 gesturebind=none,left,4,viewnext_have_client
 
-# swipe up -> overview
-gesturebind=none,up,4,toggleoverview
-# swipe down -> close overview
-gesturebind=none,down,4,toggleoverview
+# swipe up -> workspace overview
+gesturebind=none,up,4,enterworkspaceoverview
+# swipe down -> close workspace overview
+gesturebind=none,down,4,leaveworkspaceoverview
 ```
 
 Set `gesture_live=0` to disable previews and act only on release.
@@ -103,8 +103,8 @@ gesturebind=none,down,3,focusdir,down
 # 4-finger: Workspace navigation (right drag -> previous tag, left drag -> next)
 gesturebind=none,right,4,viewprev_have_client
 gesturebind=none,left,4,viewnext_have_client
-gesturebind=none,up,4,toggleoverview
-gesturebind=none,down,4,toggleoverview
+gesturebind=none,up,4,enterworkspaceoverview
+gesturebind=none,down,4,leaveworkspaceoverview
 ```
 
 ---
