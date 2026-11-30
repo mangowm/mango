@@ -275,6 +275,8 @@ the XKB defaults), so a rule like `kb_layout:pt` is not affected by a global
 | Keyboard | `repeat_rate` / `repeat_delay` | Key repeat rate / delay |
 | Pointer | `accel_speed` | Pointer speed, `-1.0` to `1.0` |
 | Pointer | `accel_profile` | `0` none, `1` flat, `2` adaptive or `3` custom |
+| Pointer | `accel_points` | User-defined acceleration curve |
+| Pointer | `accel_step` | Custom acceleration curve step |
 | Pointer | `natural_scrolling` | `1` inverts scroll direction |
 | Pointer | `left_handed` | `1` swaps left/right buttons |
 | Trackpad | `tap_to_click` | `1` enables tap-to-click |
