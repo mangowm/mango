@@ -75,7 +75,7 @@ git clone https://github.com/DreamMaoMao/mango-config.git ~/.config/mango
 
 ### Other distributions
 
-See the [Installation Guide](https://mangowm.github.io/docs/installation) for Fedora, Gentoo, Guix, NixOS, openSUSE, PikaOS, AerynOS, and building from source.
+See the [Installation Guide](https://mangowm.github.io/docs/wm/installation) for Fedora, Gentoo, Guix, NixOS, openSUSE, PikaOS, AerynOS, and building from source.
 
 ## Documentation
 
