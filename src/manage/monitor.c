@@ -1453,7 +1453,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		monitor_stop_skip_frame_timer(m);
 	}
 
-	if (workspace_overview_is_active_on(m))
+	/* WSOV nodes are shared scene nodes; every output must refresh before commit. */
+	if (workspace_overview_is_active())
 		workspace_overview_prepare_output_frame(m);
 
 	mango_scene_output_commit(m->scene_output, &m->pending);
