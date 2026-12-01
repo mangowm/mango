@@ -9,6 +9,7 @@
 #include "mango/input/device.h"
 #include "mango/input/keyboard.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/ipc/ipc.h"
 #include "mango/layout/arrange.h"
 #include "mango/layout/dwindle.h"
@@ -1040,7 +1041,7 @@ void handle_cursor_swipe_begin(struct wl_listener *listener, void *data) {
 	server.swipe_dy = 0;
 
 	// Forward swipe begin event to client
-	wlr_pointer_gestures_v1_send_swipe_begin(
+	mango_pointer_gestures_send_swipe_begin(
 		server.pointer_gestures, server.seat, event->time_msec, event->fingers);
 }
 
@@ -1059,9 +1060,9 @@ void handle_cursor_swipe_update(struct wl_listener *listener, void *data) {
 	swipe_drive_update(event->fingers, event->time_msec);
 
 	// Forward swipe update event to client
-	wlr_pointer_gestures_v1_send_swipe_update(server.pointer_gestures,
-											  server.seat, event->time_msec,
-											  event->dx, event->dy);
+	mango_pointer_gestures_send_swipe_update(server.pointer_gestures,
+											 server.seat, event->time_msec,
+											 event->dx, event->dy);
 }
 
 void handle_cursor_swipe_end(struct wl_listener *listener, void *data) {
@@ -1081,8 +1082,8 @@ void handle_cursor_swipe_end(struct wl_listener *listener, void *data) {
 	}
 
 	// Forward swipe end event to client
-	wlr_pointer_gestures_v1_send_swipe_end(server.pointer_gestures, server.seat,
-										   event->time_msec, event->cancelled);
+	mango_pointer_gestures_send_swipe_end(server.pointer_gestures, server.seat,
+										  event->time_msec, event->cancelled);
 
 	swipe_active = false;
 	server.swipe_dx = 0;
@@ -1111,7 +1112,7 @@ void handle_cursor_pinch_begin(struct wl_listener *listener, void *data) {
 		return;
 
 	// Forward pinch begin event to client
-	wlr_pointer_gestures_v1_send_pinch_begin(
+	mango_pointer_gestures_send_pinch_begin(
 		server.pointer_gestures, server.seat, event->time_msec, event->fingers);
 }
 
@@ -1139,7 +1140,7 @@ void handle_cursor_pinch_update(struct wl_listener *listener, void *data) {
 	}
 
 	// Forward pinch update event to client
-	wlr_pointer_gestures_v1_send_pinch_update(
+	mango_pointer_gestures_send_pinch_update(
 		server.pointer_gestures, server.seat, event->time_msec, event->dx,
 		event->dy, event->scale, event->rotation);
 }
@@ -1169,8 +1170,8 @@ void handle_cursor_pinch_end(struct wl_listener *listener, void *data) {
 	}
 
 	// Forward pinch end event to client
-	wlr_pointer_gestures_v1_send_pinch_end(server.pointer_gestures, server.seat,
-										   event->time_msec, event->cancelled);
+	mango_pointer_gestures_send_pinch_end(server.pointer_gestures, server.seat,
+										  event->time_msec, event->cancelled);
 }
 
 void handle_cursor_hold_begin(struct wl_listener *listener, void *data) {
@@ -1183,7 +1184,7 @@ void handle_cursor_hold_begin(struct wl_listener *listener, void *data) {
 	keyboard_cancel_pending_release_bind();
 
 	// Forward hold begin event to client
-	wlr_pointer_gestures_v1_send_hold_begin(
+	mango_pointer_gestures_send_hold_begin(
 		server.pointer_gestures, server.seat, event->time_msec, event->fingers);
 }
 
@@ -1195,8 +1196,8 @@ void handle_cursor_hold_end(struct wl_listener *listener, void *data) {
 	}
 
 	// Forward hold end event to client
-	wlr_pointer_gestures_v1_send_hold_end(server.pointer_gestures, server.seat,
-										  event->time_msec, event->cancelled);
+	mango_pointer_gestures_send_hold_end(server.pointer_gestures, server.seat,
+										 event->time_msec, event->cancelled);
 }
 
 // New from here

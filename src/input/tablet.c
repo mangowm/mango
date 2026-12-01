@@ -4,6 +4,7 @@
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/ipc/ipc.h"
 #include "mango/manage/client.h"
 #include "mango/manage/layer.h"
@@ -270,25 +271,27 @@ void tablet_tool_motion(struct TabletTool *tool, bool change_x, bool change_y,
 
 	if (surface != tool->curr_surface) {
 		if (tool->curr_surface) {
-			wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool_v2);
+			mango_tablet_tool_notify_proximity_out(tool->tool_v2);
 			wl_list_for_each(tablet_pad, &server.tablet_pads, link) {
 				if (tablet_pad->tablet && tablet_pad->tablet == tablet)
-					wlr_tablet_v2_tablet_pad_notify_leave(tablet_pad->pad_v2,
-														  tool->curr_surface);
+					mango_tablet_pad_notify_leave(tablet_pad->pad_v2,
+												  tool->curr_surface);
 			}
 			wl_list_remove(&tool->surface_destroy.link);
 		}
+		bool entered = false;
 		if (surface) {
 			wl_list_for_each(tablet_pad, &server.tablet_pads, link) {
 				if (tablet_pad->tablet && tablet_pad->tablet == tablet)
-					wlr_tablet_v2_tablet_pad_notify_enter(
+					mango_tablet_pad_notify_enter(
 						tablet_pad->pad_v2, tablet->tablet_v2, surface);
 			}
-			wlr_tablet_v2_tablet_tool_notify_proximity_in(
+			entered = mango_tablet_tool_notify_proximity_in(
 				tool->tool_v2, tablet->tablet_v2, surface);
-			wl_signal_add(&surface->events.destroy, &tool->surface_destroy);
+			if (entered)
+				wl_signal_add(&surface->events.destroy, &tool->surface_destroy);
 		}
-		tool->curr_surface = surface;
+		tool->curr_surface = entered ? surface : NULL;
 	}
 
 	/* X11 windows use physical sizes; coordinates are multiplied by
@@ -301,8 +304,8 @@ void tablet_tool_motion(struct TabletTool *tool, bool change_x, bool change_y,
 	}
 #endif
 
-	if (surface)
-		wlr_tablet_v2_tablet_tool_notify_motion(tool->tool_v2, sx, sy);
+	if (tool->curr_surface)
+		mango_tablet_tool_notify_motion(tool->tool_v2, sx, sy);
 
 	wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
 	pointer_cursor_activity();
@@ -345,7 +348,7 @@ void handle_tablet_tool_proximity(struct wl_listener *listener, void *data) {
 
 	switch (event->state) {
 	case WLR_TABLET_TOOL_PROXIMITY_OUT:
-		wlr_tablet_v2_tablet_tool_notify_proximity_out(tool->tool_v2);
+		mango_tablet_tool_notify_proximity_out(tool->tool_v2);
 		if (tool->curr_surface)
 			wl_list_remove(&tool->surface_destroy.link);
 		tool->curr_surface = NULL;
@@ -367,28 +370,23 @@ void handle_tablet_tool_axis(struct wl_listener *listener, void *data) {
 					   event->y, event->dx, event->dy);
 
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_PRESSURE)
-		wlr_tablet_v2_tablet_tool_notify_pressure(tool->tool_v2,
-												  event->pressure);
+		mango_tablet_tool_notify_pressure(tool->tool_v2, event->pressure);
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_DISTANCE)
-		wlr_tablet_v2_tablet_tool_notify_distance(tool->tool_v2,
-												  event->distance);
+		mango_tablet_tool_notify_distance(tool->tool_v2, event->distance);
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_TILT_X)
 		tool->tilt_x = event->tilt_x;
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_TILT_Y)
 		tool->tilt_y = event->tilt_y;
 	if (event->updated_axes &
 		(WLR_TABLET_TOOL_AXIS_TILT_X | WLR_TABLET_TOOL_AXIS_TILT_Y)) {
-		wlr_tablet_v2_tablet_tool_notify_tilt(tool->tool_v2, tool->tilt_x,
-											  tool->tilt_y);
+		mango_tablet_tool_notify_tilt(tool->tool_v2, tool->tilt_x, tool->tilt_y);
 	}
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_ROTATION)
-		wlr_tablet_v2_tablet_tool_notify_rotation(tool->tool_v2,
-												  event->rotation);
+		mango_tablet_tool_notify_rotation(tool->tool_v2, event->rotation);
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_SLIDER)
-		wlr_tablet_v2_tablet_tool_notify_slider(tool->tool_v2, event->slider);
+		mango_tablet_tool_notify_slider(tool->tool_v2, event->slider);
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_WHEEL)
-		wlr_tablet_v2_tablet_tool_notify_wheel(tool->tool_v2,
-											   event->wheel_delta, 0);
+		mango_tablet_tool_notify_wheel(tool->tool_v2, event->wheel_delta, 0);
 }
 
 void handle_tablet_tool_button(struct wl_listener *listener, void *data) {
@@ -396,7 +394,7 @@ void handle_tablet_tool_button(struct wl_listener *listener, void *data) {
 	struct TabletTool *tool = event->tool->data;
 	if (!tool)
 		return;
-	wlr_tablet_v2_tablet_tool_notify_button(
+	mango_tablet_tool_notify_button(
 		tool->tool_v2, event->button,
 		(enum zwp_tablet_pad_v2_button_state)event->state);
 }
@@ -419,17 +417,17 @@ void handle_tablet_tool_tip(struct wl_listener *listener, void *data) {
 		return;
 
 	if (!tool->curr_surface) {
-		wlr_seat_pointer_notify_button(server.seat, fakeptrbtnevent.time_msec,
-									   fakeptrbtnevent.button,
-									   fakeptrbtnevent.state);
+		mango_seat_pointer_notify_button(server.seat, fakeptrbtnevent.time_msec,
+										 fakeptrbtnevent.button,
+										 fakeptrbtnevent.state);
 		return;
 	}
 
 	if (event->state == WLR_TABLET_TOOL_TIP_UP) {
-		wlr_tablet_v2_tablet_tool_notify_up(tool->tool_v2);
+		mango_tablet_tool_notify_up(tool->tool_v2);
 		return;
 	}
 
-	wlr_tablet_v2_tablet_tool_notify_down(tool->tool_v2);
-	wlr_tablet_tool_v2_start_implicit_grab(tool->tool_v2);
+	if (mango_tablet_tool_notify_down(tool->tool_v2))
+		wlr_tablet_tool_v2_start_implicit_grab(tool->tool_v2);
 }

@@ -11,6 +11,7 @@
 #include "mango/input/device.h"
 #include "mango/input/keyboard.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/ipc/ipc.h"
 #include "mango/layout/arrange.h"
 #include "mango/layout/dwindle.h"
@@ -523,8 +524,8 @@ int32_t focus_monitor(const Arg *arg) {
 	c = arg->tc ? arg->tc : client_focus_top(server.selected_monitor);
 	if (!c) {
 		server.selected_monitor->sel = NULL;
-		wlr_seat_pointer_notify_clear_focus(server.seat);
-		wlr_seat_keyboard_notify_clear_focus(server.seat);
+		mango_seat_pointer_notify_clear_focus(server.seat);
+		mango_seat_keyboard_notify_clear_focus(server.seat);
 		client_focus(NULL, 0);
 	} else
 		client_focus(c, 1);
@@ -1424,7 +1425,7 @@ int32_t switch_keyboard_layout(const Arg *arg) {
 								  next);
 
 	wlr_seat_set_keyboard(server.seat, keyboard);
-	wlr_seat_keyboard_notify_modifiers(server.seat, &keyboard->modifiers);
+	mango_seat_keyboard_notify_modifiers(server.seat, &keyboard->modifiers);
 
 	InputDevice *id;
 	wl_list_for_each(id, &server.input_devices, link) {
@@ -2406,7 +2407,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 	}
 
 	if (enter) {
-		wlr_seat_pointer_clear_focus(server.seat);
+		mango_seat_pointer_clear_focus(server.seat);
 
 		if (server.cursor_hidden) {
 			pointer_cursor_activity();

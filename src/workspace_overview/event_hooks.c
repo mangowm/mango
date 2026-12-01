@@ -1,3 +1,4 @@
+#include "mango/input/seat.h"
 #include "mango/workspace_overview/workspace_overview_internal.h"
 
 double wsov_elapsed_ms(const struct timespec *start) {
@@ -230,8 +231,8 @@ void workspace_overview_client_added(Client *c) {
 		c->wsov_hidden = true;
 		client_update_visibility(c);
 	}
-	wlr_seat_pointer_clear_focus(server.seat);
-	wlr_seat_keyboard_notify_clear_focus(server.seat);
+	mango_seat_pointer_clear_focus(server.seat);
+	mango_seat_keyboard_notify_clear_focus(server.seat);
 	wsov_refresh_workspace_or_rebuild(wsov_client_tags(c));
 	if (workspace_overview_is_active_on(c->mon) && !wsov.closing) {
 		wsov_rebuild_live_projection();
