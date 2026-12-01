@@ -191,6 +191,10 @@ Pointer interaction:
 | Right click a window preview | Close the window. |
 | Mouse wheel or horizontal scroll | Move to the previous or next workspace and center it in the scrolling strip. |
 
+The drag source and drop destination may be on different outputs. A drop on a
+workspace overview uses the workspace drop rules above; a drop on a normal
+output uses the regular window drag-and-drop rules.
+
 When a dragged window is over a tiled target, the preview shows the same
 mouse-position-based insert zone used by ordinary drag-to-tile. Dropping uses
 that zone's layout-specific insertion rule. The borderless indicator uses the

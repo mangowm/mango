@@ -23,6 +23,9 @@ bool workspace_overview_handle_button(
 bool workspace_overview_handle_axis(const struct wlr_pointer_axis_event *event);
 void workspace_overview_handle_motion(double x, double y);
 bool workspace_overview_handle_key(uint32_t sym);
+void workspace_overview_handle_normal_drag_motion(double x, double y);
+bool workspace_overview_handle_normal_drag_release(Client *c, double x,
+												   double y);
 
 void workspace_overview_client_commit(Client *c);
 void workspace_overview_client_frame(Client *c);

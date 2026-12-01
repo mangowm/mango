@@ -186,10 +186,9 @@ void wsov_apply_scroll_wheel(double notches, uint32_t time_msec) {
 	wsov_step_scroll_workspaces(direction, count);
 }
 
-void wsov_update_drag_scroll(double x, double y) {
+void wsov_update_drag_scroll(Client *c, double x, double y) {
 	int32_t direction = 0;
-	if (wsov.layout == WORKSPACE_OVERVIEW_SCROLL && wsov.pressed &&
-		wsov.moved && wsov.has_drag_client && wsov.mon) {
+	if (wsov.layout == WORKSPACE_OVERVIEW_SCROLL && c && wsov.mon) {
 		double lx = x - wsov.mon->m.x;
 		double ly = y - wsov.mon->m.y;
 		if (lx >= 0 && ly >= 0 && lx < wsov.mon->m.width &&
@@ -209,10 +208,52 @@ void wsov_update_drag_scroll(double x, double y) {
 
 	wsov.drag_scroll_direction = direction;
 	wsov.drag_scroll_frame_valid = false;
-	if (direction == 0)
+	if (direction == 0) {
+		if (!wsov.pressed && !wsov.has_drag_client) {
+			wsov.drag_client = NULL;
+			wsov.drag_was_floating = false;
+		}
 		return;
+	}
+	wsov.drag_client = c;
+	wsov.drag_was_floating = !c->drag_to_tile;
 	wsov_attach_frame_listener();
 	wlr_output_schedule_frame(wsov.mon->wlr_output);
+}
+
+void wsov_update_drag_scroll_on(struct wsov_state *state, Client *c, double x,
+								double y) {
+	if (!state || !state->mon ||
+		state->mon->workspace_overview != state ||
+		!workspace_overview_is_active_on(state->mon))
+		return;
+
+	struct wsov_state *previous = wsov_enter_state(state->mon);
+	wsov_update_drag_scroll(c, x, y);
+	wsov_leave_state(previous);
+}
+
+void wsov_clear_drag_scroll_except(struct wsov_state *keep) {
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		struct wsov_state *state = m->workspace_overview;
+		if (!state || state == keep)
+			continue;
+		bool owns_drag =
+			state->pressed && state->moved && state->has_drag_client;
+		if (state == wsov_current && owns_drag)
+			continue;
+		bool had_scroll = state->drag_scroll_direction != 0 ||
+						  state->drag_scroll_frame_valid;
+		state->drag_scroll_direction = 0;
+		state->drag_scroll_frame_valid = false;
+		if (!state->pressed && !state->has_drag_client) {
+			state->drag_client = NULL;
+			state->drag_was_floating = false;
+		}
+		if (had_scroll && state->mon && state->mon->wlr_output)
+			wlr_output_schedule_frame(state->mon->wlr_output);
+	}
 }
 
 bool wsov_advance_drag_scroll(void) {

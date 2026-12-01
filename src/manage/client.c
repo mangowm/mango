@@ -1,5 +1,6 @@
 #include "mango/manage/client.h"
 #include "mango/animation/client.h"
+#include "mango/manage/drag_drop.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
 #include "mango/common/scene_node.h"
@@ -2233,6 +2234,13 @@ void init_client_properties(Client *c) {
 	overview_destroy_card(c);
 	c->ov_card_tree = NULL;
 	wl_list_init(&c->ov_card_surfaces);
+	client_drag_card_cancel(c);
+	c->drag_card_tree = NULL;
+	c->drag_card_effects = NULL;
+	memset(&c->drag_card_geom, 0, sizeof(c->drag_card_geom));
+	memset(&c->drag_card_source_geom, 0,
+		   sizeof(c->drag_card_source_geom));
+	wl_list_init(&c->drag_card_surfaces);
 	c->force_render = 0;
 	c->activation_bypass = 0;
 	c->scroller_proportion_single = 0.0f;
@@ -2575,6 +2583,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 		unmapped_mon && unmapped_mon->is_ws_overview &&
 		workspace_overview_active_workspace_will_empty(c);
 	c->iskilling = 1;
+	client_drag_card_cancel(c);
 	switcher_remove_client(c);
 	struct ScrollerStackNode *target_node =
 		c->mon ? find_scroller_node(
@@ -2749,6 +2758,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 void handle_client_destroy(struct wl_listener *listener, void *data) {
 	/* Called when the xdg_toplevel is destroyed. */
 	Client *c = wl_container_of(listener, c, destroy);
+	client_drag_card_cancel(c);
 	wl_list_remove(&c->destroy.link);
 	wl_list_remove(&c->set_title.link);
 	wl_list_remove(&c->fullscreen.link);
@@ -4274,6 +4284,9 @@ bool client_should_visible(Client *c) {
 		return false;
 
 	if (c->wsov_hidden)
+		return false;
+
+	if (c->drag_card_tree)
 		return false;
 
 	if (c->snapshot_temp_visible)

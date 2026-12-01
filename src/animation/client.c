@@ -7,6 +7,7 @@
 #include "mango/layout/dwindle.h"
 #include "mango/layout/layout.h"
 #include "mango/manage/client.h"
+#include "mango/manage/drag_drop.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
@@ -1055,6 +1056,11 @@ void client_set_clip(Client *c, float factor) {
 		return;
 	workspace_overview_client_frame(c);
 
+	if (c->drag_card_tree) {
+		client_drag_card_layout(c);
+		return;
+	}
+
 	/*
 	 * Overview card mode: content is shown by the independent card tree; update
 	 * the card position/scale here and redraw the decoration nodes to match the
@@ -1913,6 +1919,12 @@ bool client_draw_frame(Client *c) {
 
 	if (!c || !client_surface(c)->mapped)
 		return false;
+
+	if (c->drag_card_tree) {
+		bool need_more_frames = client_set_focus_opacity(c);
+		client_drag_card_layout(c);
+		return need_more_frames;
+	}
 
 	// always render when scene is disabled
 	if (c->force_render && !c->scene->node.enabled) {

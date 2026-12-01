@@ -516,7 +516,10 @@ void wsov_update_scroll_animation(void);
 double wsov_scroll_stride(void);
 bool wsov_step_scroll_workspaces(int32_t direction, uint32_t count);
 void wsov_apply_scroll_wheel(double notches, uint32_t time_msec);
-void wsov_update_drag_scroll(double x, double y);
+void wsov_update_drag_scroll(Client *c, double x, double y);
+void wsov_update_drag_scroll_on(struct wsov_state *state, Client *c, double x,
+								double y);
+void wsov_clear_drag_scroll_except(struct wsov_state *keep);
 bool wsov_advance_drag_scroll(void);
 void wsov_scroll_to_target(void);
 void wsov_animate_scroll_to_final_target(void);
@@ -575,6 +578,8 @@ bool wsov_get_drop_target(double x, double y, struct wsov_cell **cell_out,
 void wsov_hide_drop_indicator(void);
 void wsov_update_drop_indicator(double x, double y);
 void wsov_place_floating(Client *c, struct wsov_cell *cell);
+bool wsov_position_drag(double x, double y);
+bool wsov_position_drag_on_scene(double x, double y);
 void wsov_finish_drop(double x, double y);
 bool workspace_overview_handle_button(
 	const struct wlr_pointer_button_event *event);

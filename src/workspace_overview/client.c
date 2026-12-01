@@ -991,6 +991,10 @@ void wsov_layout_drag_live_projection(void) {
 		.height = MANGO_MAX(1, window_box.height - 2 * border_y),
 	};
 	struct wlr_box monitor_clip = wsov_monitor_clip();
+	if (wsov.drag_tree->node.parent != wsov.root) {
+		monitor_clip = server.scene_geometry;
+		wlr_scene_node_raise_to_top(&wsov.drag_tree->node);
+	}
 
 	for (int i = 0; i < cell->live_surface_count; i++) {
 		struct wsov_live_surface *entry = cell->live_surfaces[i];
