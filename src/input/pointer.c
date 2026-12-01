@@ -214,12 +214,13 @@ static Client *confine_pointer_last = NULL;
 
 static Client *pointer_confine_rule_client(void) {
 	Client *c = NULL;
+	struct wlr_surface *keyboard_focus =
+		server.seat->keyboard_state.focused_surface;
 
-	if (server.seat->keyboard_state.focused_surface) {
-		toplevel_from_wlr_surface(server.seat->keyboard_state.focused_surface,
-								  &c, NULL);
+	if (keyboard_focus) {
+		toplevel_from_wlr_surface(keyboard_focus, &c, NULL);
 	}
-	if (!c && server.selected_monitor) {
+	if (!keyboard_focus && !c && server.selected_monitor) {
 		c = server.selected_monitor->sel;
 	}
 
@@ -287,6 +288,58 @@ static bool pointer_constraint_surface_visible(
 	return false;
 }
 
+static bool pointer_surface_roots_match(struct wlr_surface *a,
+										struct wlr_surface *b) {
+	return a && b &&
+		   wlr_surface_get_root_surface(a) == wlr_surface_get_root_surface(b);
+}
+
+static bool pointer_layer_has_keyboard_focus(void) {
+	struct wlr_surface *focus = server.seat->keyboard_state.focused_surface;
+	LayerSurface *layer = NULL;
+	return focus &&
+		   toplevel_from_wlr_surface(focus, NULL, &layer) == LayerShell &&
+		   layer;
+}
+
+static bool pointer_constraint_activation_allowed(
+	struct wlr_pointer_constraint_v1 *constraint,
+	struct wlr_surface *pointer_surface) {
+	/*
+	 * A constraint belongs to the surface the pointer is actually on, not to
+	 * selected_monitor->sel. Toplevel locks also stop while a layer-shell
+	 * surface owns keyboard focus.
+	 */
+	if (!constraint ||
+		!pointer_surface_roots_match(constraint->surface, pointer_surface) ||
+		!pointer_constraint_surface_visible(constraint))
+		return false;
+
+	Client *c = NULL;
+	toplevel_from_wlr_surface(constraint->surface, &c, NULL);
+	return !(c && pointer_layer_has_keyboard_focus());
+}
+
+static void pointer_deactivate_active_constraint(void) {
+	if (!server.active_constraint)
+		return;
+	wlr_pointer_constraint_v1_send_deactivated(server.active_constraint);
+	server.active_constraint = NULL;
+	pointer_locked_applied = false;
+	pointer_hint_applied = false;
+}
+
+static void pointer_sync_active_constraint_at(double x, double y) {
+	if (!server.active_constraint)
+		return;
+
+	/* Resolve the new target before a locked constraint can consume motion. */
+	struct wlr_surface *surface = NULL;
+	node_at_point(x, y, &surface, NULL, NULL, NULL, NULL, NULL);
+	if (!pointer_constraint_activation_allowed(server.active_constraint, surface))
+		pointer_deactivate_active_constraint();
+}
+
 static void
 pointer_warp_into_constraint(struct wlr_pointer_constraint_v1 *constraint,
 							 Client *c) {
@@ -327,41 +380,18 @@ pointer_confine_client(struct wlr_pointer_constraint_v1 **constraint_out) {
 
 	if (constraint) {
 		toplevel_from_wlr_surface(constraint->surface, &c, NULL);
-		if (c && pointer_constraint_surface_visible(constraint)) {
+		if (pointer_constraint_activation_allowed(
+				constraint, server.seat->pointer_state.focused_surface)) {
 			*constraint_out = constraint;
 			return c;
 		}
 
+		pointer_deactivate_active_constraint();
 		*constraint_out = NULL;
 		return NULL;
 	}
 
 	*constraint_out = NULL;
-	Client *fc = NULL, *candidates[2] = {NULL, NULL};
-	struct wlr_surface *kbd_focus = server.seat->keyboard_state.focused_surface;
-	if (kbd_focus) {
-		toplevel_from_wlr_surface(kbd_focus, &fc, NULL);
-	}
-	candidates[0] = fc;
-	candidates[1] =
-		server.selected_monitor ? server.selected_monitor->sel : NULL;
-
-	for (int i = 0; i < 2; i++) {
-		Client *cc = candidates[i];
-		if (!cc || !pointer_client_visible(cc) ||
-			(i == 1 && cc == candidates[0])) {
-			continue;
-		}
-
-		constraint = wlr_pointer_constraints_v1_constraint_for_surface(
-			server.pointer_constraints, client_surface(cc), server.seat);
-		if (constraint) {
-			pointer_constrain_cursor(constraint);
-			*constraint_out = constraint;
-			return cc;
-		}
-	}
-
 	return NULL;
 }
 
@@ -714,6 +744,11 @@ void handle_pointer_constraint_commit(struct wl_listener *listener,
 		pointer_deactivate_constraints_for_monitor(c->mon);
 		return;
 	}
+	if (!pointer_constraint_activation_allowed(
+			constraint, server.seat->pointer_state.focused_surface)) {
+		pointer_deactivate_active_constraint();
+		return;
+	}
 	pointer_warp_into_constraint(constraint, c);
 	if (constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
 		pointer_follow_constraint_hint(constraint, c);
@@ -730,30 +765,24 @@ void handle_new_pointer_constraint(struct wl_listener *listener, void *data) {
 	LISTEN(&constraint->surface->events.commit, &pointer_constraint->commit,
 		   handle_pointer_constraint_commit);
 
-	// layer surfaces are never selected_monitor->sel, so match pointer focus
-	// too (e.g. lan-mouse locks the pointer on a 1px layer surface)
 	bool pointer_match =
-		server.seat->pointer_state.focused_surface == constraint->surface;
-
-	Client *c = NULL, *cc = NULL, *sel = NULL;
-	if (server.seat->keyboard_state.focused_surface) {
-		toplevel_from_wlr_surface(server.seat->keyboard_state.focused_surface,
-								  &c, NULL);
-	}
-	sel = server.selected_monitor ? server.selected_monitor->sel : NULL;
-	toplevel_from_wlr_surface(constraint->surface, &cc, NULL);
-
-	bool wsov_blocked =
-		cc && cc->mon && mango_overview_blocks_client_input_on(cc->mon);
-	bool activate =
-		!wsov_blocked && (pointer_match || (cc && (cc == c || cc == sel)));
-
-	if (activate) {
+		pointer_surface_roots_match(
+			constraint->surface, server.seat->pointer_state.focused_surface);
+	if (pointer_match &&
+		pointer_constraint_activation_allowed(
+			constraint, server.seat->pointer_state.focused_surface)) {
 		pointer_constrain_cursor(constraint);
 	}
 }
 
 void pointer_constrain_cursor(struct wlr_pointer_constraint_v1 *constraint) {
+	if (constraint &&
+		!pointer_constraint_activation_allowed(
+			constraint, server.seat->pointer_state.focused_surface)) {
+		if (server.active_constraint == constraint)
+			pointer_deactivate_active_constraint();
+		return;
+	}
 	if (server.active_constraint == constraint)
 		return;
 
@@ -1297,6 +1326,7 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 
 	/* time is 0 in internal calls meant to restore pointer focus. */
 	if (time) {
+		pointer_sync_active_constraint_at(server.cursor->x, server.cursor->y);
 		mango_relative_pointer_send_relative_motion(
 			server.relative_pointer_manager, server.seat, (uint64_t)time * 1000,
 			dx, dy, dx_unaccel, dy_unaccel);
@@ -1564,15 +1594,9 @@ void pointer_focus(Client *c, struct wlr_surface *surface, double sx, double sy,
 		!client_is_unmanaged(c) && VISIBLEON(c, c->mon))
 		client_focus(c, 0);
 
-	/* Pointer-driven layer constraints: deactivate as soon as the pointer
-	 * leaves their surface. Toplevel constraints are managed by focusclient
-	 * (keyboard focus driven), so they are left untouched here. */
 	if (server.active_constraint &&
-		surface != server.seat->pointer_state.focused_surface &&
-		toplevel_from_wlr_surface(server.active_constraint->surface, NULL,
-								  NULL) == LayerShell) {
-		pointer_constrain_cursor(NULL);
-	}
+		!pointer_constraint_activation_allowed(server.active_constraint, surface))
+		pointer_deactivate_active_constraint();
 
 	/* If surface is NULL, clear pointer focus */
 	if (!surface) {
