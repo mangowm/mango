@@ -4,7 +4,12 @@
 #include "mango/common/types.h"
 #include "mango/dispatch/bind.h"
 #include <scenefx/types/fx/clipped_region.h>
+#include <stdbool.h>
 #include <stdint.h>
+
+bool mango_overview_blocks_client_input_on(const Monitor *m);
+void mango_overview_input_barrier_begin(Monitor *m);
+void mango_overview_input_barrier_end(Monitor *m);
 
 // Overview preview: each client gets its own card tree; walk its surface tree
 // (including subsurfaces) and create a scene_surface node per surface bound

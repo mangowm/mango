@@ -4,6 +4,7 @@
 #include "mango/common/util.h"
 #include "mango/input/device.h"
 #include "mango/input/keyboard.h"
+#include "mango/input/seat.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
 
@@ -61,8 +62,8 @@ bool mango_im_keyboard_grab_forward_modifiers(KeyboardGroup *keyboard) {
 	if (keyboard_grab) {
 		wlr_input_method_keyboard_grab_v2_set_keyboard(keyboard_grab,
 													   keyboard->keyboard);
-		wlr_input_method_keyboard_grab_v2_send_modifiers(keyboard_grab,
-														 modifiers);
+		mango_input_method_keyboard_grab_send_modifiers(keyboard_grab,
+														modifiers);
 		return true;
 	} else {
 		return false;
@@ -75,7 +76,7 @@ bool mango_im_keyboard_grab_forward_key(KeyboardGroup *keyboard,
 	if (keyboard_grab) {
 		wlr_input_method_keyboard_grab_v2_set_keyboard(keyboard_grab,
 													   keyboard->keyboard);
-		wlr_input_method_keyboard_grab_v2_send_key(
+		mango_input_method_keyboard_grab_send_key(
 			keyboard_grab, event->time_msec, event->keycode, event->state);
 		return true;
 	} else {
@@ -257,8 +258,9 @@ void handle_keyboard_grab_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&relay->keyboard_grab_destroy.link);
 
 	if (keyboard_grab->keyboard) {
-		wlr_seat_keyboard_notify_modifiers(keyboard_grab->input_method->seat,
-										   &keyboard_grab->keyboard->modifiers);
+		mango_seat_keyboard_notify_modifiers(
+			keyboard_grab->input_method->seat,
+			&keyboard_grab->keyboard->modifiers);
 	}
 }
 

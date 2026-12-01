@@ -262,7 +262,6 @@ wsov_handle_button_impl(const struct wlr_pointer_button_event *event) {
 			struct wsov_item *item =
 				wsov_item_at(cell, server.cursor->x, server.cursor->y);
 			Client *focus = item ? item->client : NULL;
-			client_focus(focus, 1);
 			wsov_close(tag, focus);
 		}
 		server.cursor_mode = CurNormal;

@@ -67,6 +67,7 @@ struct Monitor {
 	Client *sel, *prevsel;
 	int32_t isoverview;
 	bool is_ws_overview;
+	bool overview_input_blocked;
 	struct wsov_state *workspace_overview;
 	WorkspaceOverviewScope workspace_overview_scope;
 	int32_t is_jump_mode;

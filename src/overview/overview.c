@@ -3,6 +3,8 @@
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/draw/text-node.h"
+#include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/layout/layout.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
@@ -11,6 +13,25 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
+
+bool mango_overview_blocks_client_input_on(const Monitor *m) {
+	return m && (m->overview_input_blocked || m->isoverview ||
+				 m->is_ws_overview);
+}
+
+void mango_overview_input_barrier_begin(Monitor *m) {
+	if (!m)
+		return;
+
+	m->overview_input_blocked = true;
+	pointer_deactivate_constraints_for_monitor(m);
+	mango_seat_pointer_clear_focus(server.seat);
+}
+
+void mango_overview_input_barrier_end(Monitor *m) {
+	if (m)
+		m->overview_input_blocked = false;
+}
 
 /* Overview card surface node: each surface (including subsurfaces) maps to a
  * scene_surface node in the card tree; sx/sy are its coordinates relative to

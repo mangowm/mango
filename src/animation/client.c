@@ -3,6 +3,7 @@
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/draw/title-message-bar.h"
+#include "mango/input/seat.h"
 #include "mango/layout/dwindle.h"
 #include "mango/layout/layout.h"
 #include "mango/shield/capture_shield.h"
@@ -1499,7 +1500,7 @@ void client_animation_next_tick(Client *c) {
 		if (surface && server.selected_monitor &&
 			pointer_c == server.selected_monitor->sel &&
 			!server.selected_monitor->isoverview)
-			wlr_seat_pointer_notify_enter(server.seat, surface, sx, sy);
+			mango_seat_pointer_notify_enter(server.seat, surface, sx, sy);
 
 		c->need_output_flush = false;
 	}

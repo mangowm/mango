@@ -5,6 +5,7 @@
 #include "mango/common/util.h"
 #include "mango/data/static_keymap.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/layout/arrange.h"
 #include "mango/shield/capture_shield.h"
 #include "mango/manage/client.h"
@@ -461,7 +462,7 @@ void handle_idle_inhibitor_destroy(struct wl_listener *listener, void *data) {
 }
 
 void session_lock_cleanup(SessionLock *lock, int32_t unlock) {
-	wlr_seat_keyboard_notify_clear_focus(server.seat);
+	mango_seat_keyboard_notify_clear_focus(server.seat);
 	server.session_locked = !unlock;
 
 	if (unlock && server.locked_bg->node.enabled) {

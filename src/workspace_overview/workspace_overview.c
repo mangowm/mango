@@ -1,4 +1,6 @@
+#include "mango/input/seat.h"
 #include "mango/workspace_overview/workspace_overview_internal.h"
+#include "mango/overview/overview.h"
 
 struct wsov_state *wsov_current;
 
@@ -253,12 +255,11 @@ void wsov_finalize_close(uint32_t focus_tag) {
 	wsov_cancel_scheduled_rebuild();
 	wsov_cancel_drag();
 	wsov.closing = true;
-	m->is_ws_overview = false;
 
 	wsov_detach_frame_listener();
-	wlr_seat_pointer_clear_focus(server.seat);
+	mango_overview_input_barrier_begin(m);
 	if (!server.exclusive_focus)
-		wlr_seat_keyboard_notify_clear_focus(server.seat);
+		mango_seat_keyboard_notify_clear_focus(server.seat);
 	wsov_destroy_cells();
 	wsov_restore_direct_layers();
 	wsov_destroy_layer_fadeouts();
@@ -306,6 +307,9 @@ void wsov_finalize_close(uint32_t focus_tag) {
 
 	if (!focus_explicit && !focus_client)
 		focus_client = client_focus_top(m);
+	/* Release the input barrier immediately before focusing the destination. */
+	m->is_ws_overview = false;
+	mango_overview_input_barrier_end(m);
 	client_focus(focus_client, 1);
 	/* Opening the overview cleared the keyboard focus, so client_focus() can no
 	 * longer see that an exclusive layer owned it. Restore the layer after the
@@ -391,6 +395,14 @@ bool wsov_open(Monitor *m, WorkspaceOverviewLayout layout) {
 		return false;
 	}
 	m->is_ws_overview = true;
+	/*
+	 * Establish the input barrier before the overview scene can expose any
+	 * client surface. Active pointer locks are released as well: a cleared
+	 * pointer focus alone is not enough for games which retain a locked cursor.
+	 */
+	mango_overview_input_barrier_begin(m);
+	if (!server.exclusive_focus)
+		mango_seat_keyboard_notify_clear_focus(server.seat);
 	wsov.direct_layer_tree =
 		wlr_scene_tree_create(server.layers[LyrSpecialOverlay]);
 	if (wsov.direct_layer_tree) {
@@ -424,9 +436,6 @@ bool wsov_open(Monitor *m, WorkspaceOverviewLayout layout) {
 	clock_gettime(CLOCK_MONOTONIC, &wsov.animation_start);
 
 	wsov_hide_clients(true);
-	wlr_seat_pointer_clear_focus(server.seat);
-	if (!server.exclusive_focus)
-		wlr_seat_keyboard_notify_clear_focus(server.seat);
 	pointer_cursor_activity();
 	if (!server.cursor_hidden)
 		wlr_cursor_set_xcursor(server.cursor, server.cursor_manager, "default");

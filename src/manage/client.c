@@ -11,6 +11,7 @@
 #include "mango/ext-protocol/text-input.h"
 #include "mango/input/keyboard.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/ipc/ipc.h"
 #include "mango/layout/arrange.h"
 #include "mango/layout/dwindle.h"
@@ -361,7 +362,7 @@ int32_t client_is_unmanaged(Client *c) {
 }
 void client_notify_enter(struct wlr_surface *s, struct wlr_keyboard *kb) {
 	if (!kb) {
-		wlr_seat_keyboard_notify_enter(server.seat, s, NULL, 0, NULL);
+		mango_seat_keyboard_notify_enter(server.seat, s, NULL, 0, NULL);
 		return;
 	}
 
@@ -373,8 +374,8 @@ void client_notify_enter(struct wlr_surface *s, struct wlr_keyboard *kb) {
 		if (!keyboard_is_bound_key(kb->keycodes[i] + 8))
 			keys[num_keys++] = kb->keycodes[i];
 	}
-	wlr_seat_keyboard_notify_enter(server.seat, s, keys, num_keys,
-								   &kb->modifiers);
+	mango_seat_keyboard_notify_enter(server.seat, s, keys, num_keys,
+									 &kb->modifiers);
 }
 
 void client_send_close(Client *c) {
@@ -2995,7 +2996,8 @@ void client_set_opacity(Client *c, double opacity) {
 }
 
 void client_ensure_constraint(Client *c) {
-	if (!c || !client_surface(c)) {
+	if (!c || !client_surface(c) ||
+		mango_overview_blocks_client_input_on(c->mon)) {
 		return;
 	}
 	struct wlr_pointer_constraint_v1 *constraint;
@@ -3156,7 +3158,7 @@ void client_focus(Client *c, int32_t lift) {
 
 		// clear text input focus state
 		mango_im_relay_set_focus(server.input_method_relay, NULL);
-		wlr_seat_keyboard_notify_clear_focus(server.seat);
+		mango_seat_keyboard_notify_clear_focus(server.seat);
 		check_vrr_enable(c);
 		if (server.active_constraint) {
 			pointer_constrain_cursor(NULL);

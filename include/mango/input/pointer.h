@@ -61,6 +61,7 @@ void pointer_create(struct wlr_pointer *pointer);
 void handle_new_pointer_constraint(struct wl_listener *listener, void *data);
 void handle_pointer_constraint_commit(struct wl_listener *listener, void *data);
 void pointer_constrain_cursor(struct wlr_pointer_constraint_v1 *constraint);
+void pointer_deactivate_constraints_for_monitor(Monitor *m);
 void pointer_check_confine_client(void);
 void pointer_client_destroyed(Client *c);
 void pointer_client_replaced(Client *old, Client *new);
