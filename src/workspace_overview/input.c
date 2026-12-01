@@ -1,4 +1,5 @@
 #include "mango/workspace_overview/workspace_overview_internal.h"
+#include "mango/manage/drag_drop.h"
 
 static bool wsov_handle_key_impl(uint32_t sym) {
 	if (!workspace_overview_is_active_on(wsov.mon))
@@ -126,56 +127,7 @@ static void wsov_handle_motion_impl(double x, double y) {
 
 	if (!wsov.pressed)
 		return;
-
-	double dx = x - wsov.drag_start_x;
-	double dy = y - wsov.drag_start_y;
-	int32_t drag_threshold = config.workspace_overview_drag_threshold;
-	if (!wsov.moved && dx * dx + dy * dy >= drag_threshold * drag_threshold) {
-		if (!server.cursor_hidden)
-			wlr_cursor_set_xcursor(server.cursor, server.cursor_manager,
-								   "grabbing");
-		if (wsov.has_drag_client) {
-			struct wsov_cell *source = wsov_cell_for_tag(wsov.source_tag);
-			bool started = false;
-			if (source) {
-				struct wsov_item *item = NULL;
-				for (int i = 0; i < source->item_count; i++) {
-					if (source->items[i].client == wsov.drag_client) {
-						item = &source->items[i];
-						break;
-					}
-				}
-				if (item) {
-					started = wsov_begin_drag_live(item, x, y);
-				}
-			}
-			if (started) {
-				Client *drag_client = wsov.drag_client;
-				wsov_begin_drag_floating(drag_client);
-				uint32_t tags = wsov_client_tags(drag_client) |
-								wsov_tag_bit(wsov.source_tag);
-				wsov_refresh_workspace_tags(tags);
-			} else {
-				wsov.moved = false;
-			}
-		} else {
-			wsov.moved = true;
-		}
-	}
-
-	if (!wsov.moved)
-		return;
-
-	if (wsov.has_drag_client && wsov.drag_tree) {
-		wsov.drag_preview_x = (int)lround(x - wsov.mon->m.x) - wsov.drag_grab_x;
-		wsov.drag_preview_y = (int)lround(y - wsov.mon->m.y) - wsov.drag_grab_y;
-		wsov_layout_live_projection();
-	}
-	wsov_update_drag_scroll(x, y);
-	wsov_update_drop_indicator(x, y);
-	if (wsov.has_drag_client && wsov.drag_tree)
-		wsov_layout_live_projection();
-	wlr_output_schedule_frame(wsov.mon->wlr_output);
+	client_drag_motion_wsov(x, y);
 }
 
 void workspace_overview_handle_motion(double x, double y) {

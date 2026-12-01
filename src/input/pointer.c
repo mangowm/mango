@@ -2,7 +2,6 @@
 #include "mango/animation/client.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
-#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/dispatch/bind.h"
@@ -12,10 +11,9 @@
 #include "mango/input/trackpad.h"
 #include "mango/ipc/ipc.h"
 #include "mango/layout/arrange.h"
-#include "mango/layout/dwindle.h"
 #include "mango/layout/layout.h"
-#include "mango/layout/scroll.h"
 #include "mango/manage/client.h"
+#include "mango/manage/drag_drop.h"
 #include "mango/manage/layer.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
@@ -1095,16 +1093,6 @@ void pointer_resize_floating_window(Client *gc, double x, double y) {
 	server.grab_offset_y += cdy;
 }
 
-static void client_begin_drag_float(Client *c) {
-	c->drag_to_tile = true;
-	exit_scroller_stack(c);
-	client_set_floating(c, 1, false);
-	c->drag_tile_float_backup_geom = c->float_geom;
-	c->old_stack_inner_per = 0.0f;
-	c->old_master_inner_per = 0.0f;
-	set_size_per(c->mon, c, false);
-}
-
 bool pointer_begin_move_resize(Client *gc, uint32_t mode, double x, double y,
 							   uint32_t edge) {
 	if (server.cursor_mode != CurNormal && server.cursor_mode != CurPressed)
@@ -1119,22 +1107,9 @@ bool pointer_begin_move_resize(Client *gc, uint32_t mode, double x, double y,
 	server.grab_client = gc;
 	server.grab_is_border_resize = edge != 0;
 
-	if (gc->isfloating == 0 && mode == CurMove)
-		client_begin_drag_float(gc);
-
-	if (gc->drag_to_tile && config.drag_tile_to_tile &&
-		config.drag_tile_small) {
-		gc->geom.x = (int32_t)round(x) - 150;
-		gc->geom.y = (int32_t)round(y) - 150;
-		gc->geom.width = 300;
-		gc->geom.height = 300;
-		resize(gc, gc->geom, (ResizeOpts){.interact = 1});
-	}
-
 	switch (server.cursor_mode = mode) {
 	case CurMove:
-		server.grab_offset_x = (int32_t)(x - gc->geom.x);
-		server.grab_offset_y = (int32_t)(y - gc->geom.y);
+		client_drag_begin(gc, x, y);
 		wlr_cursor_set_xcursor(server.cursor, server.cursor_manager, "grab");
 		break;
 	case CurResize:
@@ -1204,6 +1179,8 @@ void pointer_end_grab_client(bool follow_pointer) {
 
 	moved = server.cursor->x != server.grab_pointer_x ||
 			server.cursor->y != server.grab_pointer_y;
+	if (server.cursor_mode == CurMove)
+		client_drag_card_finish(gc);
 	/* A plain click on a resize border must not snap the window; every other
 	 * grab keeps snapping as before, even when the pointer never moved. */
 	border_resize = server.grab_is_border_resize;
@@ -1240,7 +1217,7 @@ void pointer_end_grab_client(bool follow_pointer) {
 	server.grab_client = NULL;
 	server.start_drag_window = false;
 	if (gc->drag_to_tile && config.drag_tile_to_tile) {
-		pointer_place_drag_tile(gc);
+		client_drag_place_tile(gc);
 		gc->float_geom = gc->drag_tile_float_backup_geom;
 	} else if (!border_resize || moved) {
 		apply_window_snap(gc);
@@ -1253,43 +1230,14 @@ void pointer_end_grab_client(bool follow_pointer) {
 	}
 }
 
-static Client *group_bar_target_at(double x, double y, Client *ignore) {
-	/* Borrow the transparency flag so the dragged window cannot swallow the
-	 * hit test aimed at the bar underneath it. */
-	bool scene_hit = false, bar_hit = false;
-
-	if (ignore) {
-		scene_hit = mango_scene_node_get_ignore_hit(&ignore->scene->node);
-		mango_scene_node_set_ignore_hit(&ignore->scene->node, true);
-		if (ignore->group_bar) {
-			bar_hit = mango_scene_node_get_ignore_hit(
-				&ignore->group_bar->scene->node);
-			mango_scene_node_set_ignore_hit(&ignore->group_bar->scene->node,
-											true);
-		}
-	}
-
-	MangoBarDecoration *bar = NULL;
-	node_at_point(x, y, NULL, NULL, NULL, &bar, NULL, NULL);
-
-	if (ignore) {
-		mango_scene_node_set_ignore_hit(&ignore->scene->node, scene_hit);
-		if (ignore->group_bar)
-			mango_scene_node_set_ignore_hit(&ignore->group_bar->scene->node,
-											bar_hit);
-	}
-
-	Client *owner = (bar && bar->node_data) ? (Client *)bar->node_data : NULL;
-	Client *target = client_group_active(owner);
-	return target != ignore ? target : NULL;
-}
-
 void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 							double dx, double dy, double dx_unaccel,
 							double dy_unaccel) {
 	Monitor *pointer_mon = monitor_at_point(server.cursor->x, server.cursor->y);
-	bool wsov_active = workspace_overview_pointer_is_pressed() ||
-					   workspace_overview_is_active_on(pointer_mon);
+	bool move_grab_active = server.cursor_mode == CurMove && server.grab_client;
+	bool wsov_active =
+		!move_grab_active && (workspace_overview_pointer_is_pressed() ||
+							  workspace_overview_is_active_on(pointer_mon));
 	if (wsov_active) {
 		if (time) {
 			mango_relative_pointer_send_relative_motion(
@@ -1321,7 +1269,6 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 
 	double sx = 0, sy = 0, sx_confined, sy_confined;
 	Client *c = NULL, *w = NULL;
-	Client *closet_drop_client = NULL;
 	LayerSurface *l = NULL;
 	MangoBarDecoration *bar = NULL;
 	struct wlr_surface *surface = NULL;
@@ -1410,6 +1357,12 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 	/* Find the client under the pointer and send the event along. */
 	node_at_point(server.cursor->x, server.cursor->y, &surface, &c, NULL, &bar,
 				  &sx, &sy);
+	Monitor *drop_monitor =
+		monitor_at_point(server.cursor->x, server.cursor->y);
+	bool wsov_drop_target =
+		move_grab_active && workspace_overview_is_active_on(drop_monitor);
+	if (wsov_drop_target)
+		pointer_focus(NULL, NULL, 0, 0, time);
 
 	/* While a grab owns the pointer the bar under it is not really hovered. */
 	if (server.cursor_mode != CurMove && server.cursor_mode != CurResize) {
@@ -1466,42 +1419,8 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 
 	/* If we are currently grabbing the mouse, handle and return */
 	if (server.cursor_mode == CurMove) {
-		/* Move the grabbed client to the new position. */
-		server.grab_client->iscustomsize = 1;
-		server.grab_client->float_geom = (struct wlr_box){
-			.x = (int32_t)round(server.cursor->x) - server.grab_offset_x,
-			.y = (int32_t)round(server.cursor->y) - server.grab_offset_y,
-			.width = server.grab_client->geom.width,
-			.height = server.grab_client->geom.height};
-		Client *target = NULL;
-		if (server.grab_client->drag_to_tile)
-			target = group_bar_target_at(server.cursor->x, server.cursor->y,
-										 server.grab_client);
-		server.drop_to_group = target != NULL;
-		if (config.drag_tile_to_tile && server.grab_client->drag_to_tile)
-			closet_drop_client =
-				target ? target : find_closest_tiled_client(server.grab_client);
-		else
-			closet_drop_client = target;
-
-		if (closet_drop_client && server.drop_client &&
-			closet_drop_client != server.drop_client) {
-			server.drop_client->enable_drop_area_draw = false;
-			client_set_drop_area(server.drop_client);
-			server.drop_client = closet_drop_client;
-			server.drop_client->enable_drop_area_draw = true;
-			client_set_drop_area(server.drop_client);
-		} else if (closet_drop_client) {
-			server.drop_client = closet_drop_client;
-			server.drop_client->enable_drop_area_draw = true;
-			client_set_drop_area(server.drop_client);
-		} else if (server.drop_client) {
-			server.drop_client->enable_drop_area_draw = false;
-			client_set_drop_area(server.drop_client);
-			server.drop_client = NULL;
-		}
-		resize(server.grab_client, server.grab_client->float_geom,
-			   (ResizeOpts){.interact = 1});
+		client_drag_motion(server.grab_client, server.cursor->x,
+						   server.cursor->y, wsov_drop_target);
 		return;
 	} else if (server.cursor_mode == CurResize) {
 		if (server.grab_client->isfloating) {
@@ -1757,98 +1676,6 @@ void handle_new_virtual_pointer(struct wl_listener *listener, void *data) {
 
 	pointer_cursor_activity();
 }
-Client *find_closest_tiled_client(Client *c) {
-	Client *tc, *closest = NULL;
-	long min_dist = LONG_MAX;
-	Monitor *cursor_mon = monitor_at_point(server.cursor->x, server.cursor->y);
-
-	wl_list_for_each(tc, &server.clients, link) {
-		if (tc == c || !ISTILED(tc) || !VISIBLEON(tc, cursor_mon))
-			continue;
-
-		if (server.cursor->x >= tc->geom.x &&
-			server.cursor->x < tc->geom.x + tc->geom.width &&
-			server.cursor->y >= tc->geom.y &&
-			server.cursor->y < tc->geom.y + tc->geom.height) {
-			return tc;
-		}
-
-		int32_t dx =
-			tc->geom.x + (int32_t)(tc->geom.width / 2) - server.cursor->x;
-		int32_t dy =
-			tc->geom.y + (int32_t)(tc->geom.height / 2) - server.cursor->y;
-		long dist = (long)dx * dx + (long)dy * dy;
-
-		if (dist < min_dist) {
-			min_dist = dist;
-			closest = tc;
-		}
-	}
-
-	return closest;
-}
-
-void pointer_place_drag_tile_on(Client *c, Client *closest) {
-	if (closest && closest->mon) {
-		const Layout *layout =
-			closest->mon->pertag->ltidxs[get_client_tag_idx(closest)];
-
-		if (closest->drop_direction == UNDIR) {
-			client_set_floating(c, 0, false);
-			wl_list_safe_reinsert_prev(&closest->link, &c->link);
-			arrange(closest->mon, false, false);
-			return;
-		}
-
-		if (layout->id == SCROLLER) {
-			scroller_drop_tile(c, closest, 0);
-			return;
-		}
-		if (layout->id == VERTICAL_SCROLLER) {
-			scroller_drop_tile(c, closest, 1);
-			return;
-		}
-		if (layout->id == DWINDLE) {
-			uint32_t tag = get_client_tag_idx(c);
-			bool insert_before = (closest->drop_direction == LEFT ||
-								  closest->drop_direction == UP);
-			bool split_h = (closest->drop_direction == LEFT ||
-							closest->drop_direction == RIGHT);
-			dwindle_insert(&c->mon->pertag->dwindle_root[tag], c, closest,
-						   config.dwindle_split_ratio, insert_before, split_h,
-						   !config.dwindle_drop_simple_split);
-			client_set_floating(c, 0, false);
-			return;
-		}
-
-		if (layout->id == RIGHT_TILE) {
-			if (closest->drop_direction == LEFT) {
-				wl_list_safe_reinsert_next(&closest->link, &c->link);
-			} else if (closest->drop_direction == RIGHT) {
-				wl_list_safe_reinsert_prev(&closest->link, &c->link);
-			} else if (closest->drop_direction == UP) {
-				wl_list_safe_reinsert_prev(&closest->link, &c->link);
-			} else {
-				wl_list_safe_reinsert_next(&closest->link, &c->link);
-			}
-			client_set_floating(c, 0, false);
-			return;
-		}
-
-		if (closest->drop_direction == LEFT || closest->drop_direction == UP) {
-			wl_list_safe_reinsert_prev(&closest->link, &c->link);
-		} else {
-			wl_list_safe_reinsert_next(&closest->link, &c->link);
-		}
-	}
-
-	client_set_floating(c, 0, false);
-}
-
-void pointer_place_drag_tile(Client *c) {
-	pointer_place_drag_tile_on(c, find_closest_tiled_client(c));
-}
-
 bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 	uint32_t mods;
 	Client *c = NULL;
@@ -2023,6 +1850,16 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 	case WL_POINTER_BUTTON_STATE_RELEASED:
 		route_to_wsov_layer = wsov_direct_layer_pointer_pressed;
 		wsov_direct_layer_pointer_pressed = false;
+		if (server.cursor_mode == CurMove && server.grab_client &&
+			workspace_overview_handle_normal_drag_release(
+				server.grab_client, server.cursor->x, server.cursor->y))
+			return true;
+		if (server.cursor_mode == CurMove && server.grab_client &&
+			workspace_overview_is_active_on(
+				monitor_at_point(server.cursor->x, server.cursor->y))) {
+			pointer_end_grab_client(true);
+			return true;
+		}
 		if (!server.session_locked && wsov_active && !route_to_wsov_layer)
 			return workspace_overview_handle_button(event);
 
@@ -2030,25 +1867,9 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 		server.drop_to_group = false;
 		server.group_bar_drag_client = NULL;
 		if (server.cursor_mode == CurMove && server.grab_client &&
-			server.grab_client->drag_to_tile) {
-			Client *jc = server.grab_client;
-			Client *target =
-				group_bar_target_at(server.cursor->x, server.cursor->y, jc);
-			if (target) {
-				server.grab_client = NULL;
-				server.cursor_mode = CurNormal;
-				server.start_drag_window = false;
-				jc->drag_to_tile = false;
-				if (server.drop_client) {
-					server.drop_client->enable_drop_area_draw = false;
-					client_set_drop_area(server.drop_client);
-					server.drop_client = NULL;
-				}
-				client_group_join(jc, target);
-				mango_seat_pointer_clear_focus(server.seat);
-				return true;
-			}
-		}
+			client_drag_finish_on_group(server.grab_client, server.cursor->x,
+										server.cursor->y))
+			return true;
 		/* If you released any buttons, we exit interactive move/resize mode. */
 		if (!server.session_locked && server.cursor_mode != CurNormal &&
 			server.cursor_mode != CurPressed) {
