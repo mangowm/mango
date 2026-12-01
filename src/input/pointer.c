@@ -498,6 +498,7 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 	int32_t ji;
 	uint32_t adir;
 	double target_scroll_factor;
+	bool is_trackpad;
 	// IDLE_NOTIFY_ACTIVITY;
 	pointer_cursor_activity();
 	wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
@@ -506,6 +507,7 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 		return;
 	}
 
+	is_trackpad = pointer_is_trackpad(event->pointer);
 	mods = keyboard_hard_modifiers();
 	if (CLEANMASK(mods) == 0 && workspace_overview_handle_axis(event)) {
 		return;
@@ -516,34 +518,35 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 	else
 		adir = event->delta > 0 ? AxisRight : AxisLeft;
 
-	for (ji = 0; ji < config.axis_bindings_count; ji++) {
-		a = &config.axis_bindings[ji];
-		if ((a->iscommonmode ||
-			 (a->isdefaultmode && server.key_mode.isdefault) ||
-			 (strcmp(server.key_mode.mode, a->mode) == 0)) &&
-			CLEANMASK(mods) == CLEANMASK(a->mod) && // Same modifier set
-			(a->dir == ALLDIR || adir == a->dir) &&
-			a->func) { // Wheel direction matches and a handler exists
+	if (!is_trackpad) {
+		for (ji = 0; ji < config.axis_bindings_count; ji++) {
+			a = &config.axis_bindings[ji];
+			if ((a->iscommonmode ||
+				 (a->isdefaultmode && server.key_mode.isdefault) ||
+				 (strcmp(server.key_mode.mode, a->mode) == 0)) &&
+				CLEANMASK(mods) == CLEANMASK(a->mod) && // Same modifier set
+				(a->dir == ALLDIR || adir == a->dir) &&
+				a->func) { // Wheel direction matches and a handler exists
 
-			keyboard_cancel_pending_release_bind();
-			if (event->time_msec - server.axis_apply_time >
-					config.axis_bind_apply_timeout ||
-				server.axis_apply_dir * event->delta < 0) {
-				a->func(&a->arg);
-				server.axis_apply_time = event->time_msec;
-				server.axis_apply_dir = event->delta > 0 ? 1 : -1;
-			} else {
-				server.axis_apply_dir = event->delta > 0 ? 1 : -1;
-				server.axis_apply_time = event->time_msec;
+				keyboard_cancel_pending_release_bind();
+				if (event->time_msec - server.axis_apply_time >
+						config.axis_bind_apply_timeout ||
+					server.axis_apply_dir * event->delta < 0) {
+					a->func(&a->arg);
+					server.axis_apply_time = event->time_msec;
+					server.axis_apply_dir = event->delta > 0 ? 1 : -1;
+				} else {
+					server.axis_apply_dir = event->delta > 0 ? 1 : -1;
+					server.axis_apply_time = event->time_msec;
+				}
+				return; // If matched, do not forward this scroll event to the
+						// client.
 			}
-			return; // If matched, do not forward this scroll event to the
-					// client.
 		}
 	}
 
-	target_scroll_factor = pointer_is_trackpad(event->pointer)
-							   ? config.trackpad_scroll_factor
-							   : config.axis_scroll_factor;
+	target_scroll_factor =
+		is_trackpad ? config.trackpad_scroll_factor : config.axis_scroll_factor;
 
 	mango_seat_pointer_notify_axis(
 		server.seat, // Forwards the scroll event to the focused client (the
