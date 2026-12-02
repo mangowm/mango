@@ -176,7 +176,15 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 	int height;
 	int x;
 	int y;
-	if (source_item->client->isfloating) {
+	/*
+	 * The drag path temporarily marks tiled clients as floating before this
+	 * function runs. Use the state captured before that conversion so tiled
+	 * cards still get the limited preview geometry.
+	 */
+	bool drag_was_floating = wsov.drag_floating_changed
+								 ? wsov.drag_was_floating
+								 : source_item->client->isfloating;
+	if (drag_was_floating) {
 		struct wlr_box source_box = wsov_item_display_box(source, source_item);
 		width = MANGO_MAX(1, source_box.width);
 		height = MANGO_MAX(1, source_box.height);
@@ -189,6 +197,7 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 		struct wlr_box source_cell_box = wsov_cell_layout_box(source);
 		struct wlr_box source_display_box =
 			wsov_item_display_box(source, source_item);
+		int preview_max_width = MANGO_MAX(1, source_cell_box.width / 2);
 		int preview_max_height = MANGO_MAX(1, source_cell_box.height / 2);
 		height = MANGO_MIN(MANGO_MAX(1, source_display_box.height),
 						   preview_max_height);
@@ -202,6 +211,11 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 			return false;
 		width = MANGO_MAX(
 			1, (int)lround((double)height * source_width / source_height));
+		if (width > preview_max_width) {
+			double preview_scale = (double)preview_max_width / width;
+			width = preview_max_width;
+			height = MANGO_MAX(1, (int)lround((double)height * preview_scale));
+		}
 		wsov.drag_grab_x = width / 2;
 		wsov.drag_grab_y = height / 2;
 		x = cursor_x_local - wsov.drag_grab_x;
