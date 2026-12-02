@@ -125,8 +125,12 @@ void overview_layout_card(Client *c) {
 	int32_t bw = (int32_t)c->bw;
 	int32_t w = geo.width - 2 * bw;
 	int32_t h = geo.height - 2 * bw;
-	if (w <= 0 || h <= 0)
+	if (w <= 0 || h <= 0) {
+		if (c->overview_card_shield) {
+			wlr_scene_node_set_enabled(&c->overview_card_shield->node, false);
+		}
 		return;
+	}
 
 	wlr_scene_node_set_position(&c->ov_card_tree->node, bw, bw);
 
@@ -222,6 +226,18 @@ void overview_layout_card(Client *c) {
 		wlr_scene_buffer_set_source_box(entry->buffer, &src);
 	}
 
+	if (server.active_capture_count > 0 && c->shield_when_capture &&
+		c->overview_card_shield) {
+		wlr_scene_node_set_position(&c->overview_card_shield->node, 0, 0);
+		wlr_scene_rect_set_size(c->overview_card_shield, w, h);
+		wlr_scene_node_raise_to_top(&c->overview_card_shield->node);
+		wlr_scene_node_set_enabled(&c->overview_card_shield->node, true);
+	} else if (c->overview_card_shield &&
+			   c->overview_card_shield->node.enabled) {
+		wlr_scene_node_lower_to_bottom(&c->overview_card_shield->node);
+		wlr_scene_node_set_enabled(&c->overview_card_shield->node, false);
+	}
+
 	overview_update_jump_label(c);
 }
 
@@ -273,6 +289,7 @@ void overview_destroy_card(Client *c) {
 
 	wlr_scene_node_destroy(&c->ov_card_tree->node);
 	c->ov_card_tree = NULL;
+	c->overview_card_shield = NULL;
 }
 // Applies rounded corners to all buffer nodes of the card.
 void overview_card_set_corner_radii(Client *c, struct fx_corner_radii corners) {
@@ -304,6 +321,14 @@ void overview_backup_surface(Client *c) {
 	// Walks the surface tree and creates a card node per surface.
 	wlr_surface_for_each_surface(client_surface(c), overview_card_surface_add,
 								 c);
+	c->overview_card_shield =
+		wlr_scene_rect_create(c->ov_card_tree, 0, 0,
+							  (float[4]){0, 0, 0, 0xff});
+	if (!c->overview_card_shield) {
+		overview_destroy_card(c);
+		return;
+	}
+	wlr_scene_node_set_enabled(&c->overview_card_shield->node, false);
 
 	// The card tree is created at the scene top; enabled jump labels are raised
 	// above the cards.

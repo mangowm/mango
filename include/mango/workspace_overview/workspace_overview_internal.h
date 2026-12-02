@@ -93,6 +93,7 @@ struct wsov_live_client {
 	Client *client;
 	struct wlr_scene_tree *tree;
 	struct wsov_live_effects *effects;
+	struct wlr_scene_rect *shield;
 };
 
 struct wsov_bar_rect {
@@ -131,6 +132,7 @@ struct wsov_render_resources {
 
 struct wsov_layer_preview {
 	struct wlr_scene_buffer *node;
+	struct wlr_scene_rect *shield;
 	LayerSurface *layer;
 	int workspace_x;
 	int workspace_y;

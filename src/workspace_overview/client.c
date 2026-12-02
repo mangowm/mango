@@ -178,6 +178,14 @@ wsov_live_client_add(struct wsov_cell *cell, Client *client,
 	if (!tree)
 		return NULL;
 	struct wsov_live_effects *effects = wsov_live_effects_create(tree, client);
+	struct wlr_scene_rect *shield =
+		wlr_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
+	if (!shield) {
+		wsov_live_effects_destroy(effects);
+		wlr_scene_node_destroy(&tree->node);
+		return NULL;
+	}
+	wlr_scene_node_set_enabled(&shield->node, false);
 
 	struct wsov_live_client *live =
 		&cell->live_clients[cell->live_client_count++];
@@ -185,6 +193,7 @@ wsov_live_client_add(struct wsov_cell *cell, Client *client,
 		.client = client,
 		.tree = tree,
 		.effects = effects,
+		.shield = shield,
 	};
 	return live;
 }
@@ -696,6 +705,31 @@ static void wsov_hide_live_surface(struct wsov_live_surface *entry,
 	wsov_live_effects_update(entry->effects, NULL, NULL, effect_scale);
 }
 
+static void wsov_layout_live_client_shield(struct wsov_cell *cell,
+										   Client *client,
+										   const struct wlr_box *content_clip,
+										   const struct wlr_box *overflow_clip) {
+	if (!cell || !client || !content_clip || !overflow_clip)
+		return;
+
+	struct wsov_live_client *live = wsov_cell_live_client_for(cell, client);
+	if (!live || !live->shield)
+		return;
+
+	struct wlr_box box;
+	if (server.active_capture_count <= 0 || !client->shield_when_capture ||
+		!wlr_box_intersection(&box, content_clip, overflow_clip) ||
+		box.width <= 0 || box.height <= 0) {
+		wlr_scene_node_set_enabled(&live->shield->node, false);
+		return;
+	}
+
+	wlr_scene_node_set_position(&live->shield->node, box.x, box.y);
+	wlr_scene_rect_set_size(live->shield, box.width, box.height);
+	wlr_scene_node_raise_to_top(&live->shield->node);
+	wlr_scene_node_set_enabled(&live->shield->node, true);
+}
+
 static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 									 struct wsov_item *item,
 									 const struct wlr_box *window_box,
@@ -707,6 +741,8 @@ static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 		wsov_hide_live_surface(entry, 1.0);
 		return;
 	}
+	wsov_layout_live_client_shield(entry->cell, entry->client, content_clip,
+								   overflow_clip);
 
 	struct wlr_scene_buffer *buffer = entry->scene_surface->buffer;
 	struct wlr_surface *surface = entry->surface;
@@ -876,6 +912,12 @@ void wsov_layout_live_projection_impl(void) {
 					false);
 				wsov_live_effects_update(cell->live_surfaces[i]->effects, NULL,
 										 NULL, 1.0);
+			}
+			for (int i = 0; i < cell->live_client_count; i++) {
+				if (cell->live_clients[i].shield) {
+					wlr_scene_node_set_enabled(
+						&cell->live_clients[i].shield->node, false);
+				}
 			}
 			continue;
 		}
