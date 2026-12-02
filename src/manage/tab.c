@@ -177,8 +177,14 @@ static void tab_node_remove(struct TagTabState *state,
 		state->tail = node->prev;
 	if (state->count > 0)
 		state->count--;
-	if (node->client && state->focus_id == node->client->id)
-		state->focus_id = 0;
+	if (node->client && state->focus_id == node->client->id) {
+		Client *fallback = NULL;
+		if (node->prev)
+			fallback = node->prev->client;
+		else if (node->next)
+			fallback = node->next->client;
+		state->focus_id = fallback ? fallback->id : 0;
+	}
 
 	struct TagTabNode **link = &state->all_first;
 	while (*link && *link != node)
