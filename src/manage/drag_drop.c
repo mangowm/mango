@@ -498,10 +498,13 @@ void client_drag_motion_wsov(double x, double y) {
 		if (wsov.has_drag_client) {
 			struct wsov_cell *source = wsov_cell_for_tag(wsov.source_tag);
 			bool started = false;
+			Client *drag_client = wsov.drag_client;
+			wsov_begin_drag_floating(drag_client);
+			source = wsov_cell_for_tag(wsov.source_tag);
 			if (source) {
 				struct wsov_item *item = NULL;
 				for (int i = 0; i < source->item_count; i++) {
-					if (source->items[i].client == wsov.drag_client) {
+					if (source->items[i].client == drag_client) {
 						item = &source->items[i];
 						break;
 					}
@@ -510,12 +513,13 @@ void client_drag_motion_wsov(double x, double y) {
 					started = wsov_begin_drag_live(item, x, y);
 			}
 			if (started) {
-				Client *drag_client = wsov.drag_client;
-				wsov_begin_drag_floating(drag_client);
 				uint32_t tags = wsov_client_tags(drag_client) |
 								wsov_tag_bit(wsov.source_tag);
 				wsov_refresh_workspace_tags(tags);
 			} else {
+				wsov_restore_drag_floating();
+				if (wsov.mon)
+					arrange(wsov.mon, false, false);
 				wsov.moved = false;
 			}
 		} else {
