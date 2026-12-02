@@ -130,6 +130,7 @@ struct MangoServer {
 
 	/* Drag / resize */
 	Client *grab_client, *drop_client;
+	uint32_t grab_button; /* pointer button that started the grab */
 	uint32_t resize_edge;
 	uint32_t hover_resize_edge;
 	bool hover_resize_floating;

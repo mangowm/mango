@@ -2622,6 +2622,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	if (c == server.grab_client) {
 		server.cursor_mode = CurNormal;
 		server.grab_client = NULL;
+		server.grab_button = 0;
 		if (server.drop_client) {
 			server.drop_client->enable_drop_area_draw = false;
 			client_set_drop_area(server.drop_client);

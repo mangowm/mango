@@ -1105,6 +1105,7 @@ bool pointer_begin_move_resize(Client *gc, uint32_t mode, double x, double y,
 	}
 
 	server.grab_client = gc;
+	server.grab_button = 0;
 	server.grab_is_border_resize = edge != 0;
 
 	switch (server.cursor_mode = mode) {
@@ -1215,6 +1216,7 @@ void pointer_end_grab_client(bool follow_pointer) {
 										   : NULL;
 	server.selected_monitor->sel = gc;
 	server.grab_client = NULL;
+	server.grab_button = 0;
 	server.start_drag_window = false;
 	if (gc->drag_to_tile && config.drag_tile_to_tile) {
 		client_drag_place_tile(gc);
@@ -1409,8 +1411,9 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 				if (client_is_group_member(dc))
 					client_group_leave(dc);
 				client_focus(dc, 1);
-				pointer_begin_move_resize(dc, CurMove, server.cursor->x,
-										  server.cursor->y, 0);
+				if (pointer_begin_move_resize(dc, CurMove, server.cursor->x,
+											  server.cursor->y, 0))
+					server.grab_button = BTN_LEFT;
 			}
 		}
 	}
@@ -1709,6 +1712,12 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 
 	switch (event->state) {
 	case WL_POINTER_BUTTON_STATE_PRESSED:
+		/* An interactive move/resize owns the pointer until its initiating
+		 * button is released. Do not let another button replace CurMove/
+		 * CurResize with CurPressed. */
+		if (server.cursor_mode == CurMove ||
+			server.cursor_mode == CurResize)
+			return true;
 		server.cursor_mode = CurPressed;
 		wsov_layer_hit = pointer_wsov_direct_layer_at(
 			server.cursor->x, server.cursor->y, &wsov_layer_surface,
@@ -1827,6 +1836,9 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 				CLEANMASK(mods) == CLEANMASK(m->mod) &&
 				event->button == m->button && m->func) {
 				m->func(&m->arg);
+				if (server.cursor_mode == CurMove ||
+					server.cursor_mode == CurResize)
+					server.grab_button = event->button;
 				return true;
 			}
 		}
@@ -1843,11 +1855,17 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 												  server.cursor->y);
 			if (edge &&
 				pointer_begin_move_resize(c, CurResize, server.cursor->x,
-										  server.cursor->y, edge))
+										  server.cursor->y, edge)) {
+				server.grab_button = event->button;
 				return true;
+			}
 		}
 		break;
 	case WL_POINTER_BUTTON_STATE_RELEASED:
+		if ((server.cursor_mode == CurMove ||
+			 server.cursor_mode == CurResize) &&
+			server.grab_button && event->button != server.grab_button)
+			return true;
 		route_to_wsov_layer = wsov_direct_layer_pointer_pressed;
 		wsov_direct_layer_pointer_pressed = false;
 		if (server.cursor_mode == CurMove && server.grab_client &&
