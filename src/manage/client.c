@@ -424,6 +424,43 @@ void client_set_scale(struct wlr_surface *s, float scale) {
 }
 
 /*
+ * Pushes the preferred scale of the client's current monitor to its surface.
+ *
+ * The preferred scale is per surface and is only delivered when we send it, so
+ * it has to be re-sent whenever the client changes monitor or the output scale
+ * changes. Skipping no-op updates keeps that from causing configure churn.
+ */
+void client_update_scale(Client *c) {
+	if (!c || client_is_x11(c)) {
+		return;
+	}
+	struct wlr_surface *s = client_surface(c);
+	if (!s || !c->mon || !c->mon->wlr_output) {
+		return;
+	}
+
+	float scale = c->mon->wlr_output->scale;
+	if (c->last_scale == scale) {
+		return;
+	}
+	c->last_scale = scale;
+	client_set_scale(s, scale);
+}
+
+void clients_update_scale_on_monitor(Monitor *m) {
+	if (!m) {
+		return;
+	}
+
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) {
+		if (c->mon == m) {
+			client_update_scale(c);
+		}
+	}
+}
+
+/*
  * Clips the XWayland root surface via source_box.
  *
  * The X11 buffer is physical (apps render 1:1) while clip is mango logical
@@ -2501,9 +2538,7 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 		// xdg client will first enter this before mapnotify
 		init_client_properties(c);
 		client_set_rules(c, NULL, NULL);
-		if (c->mon) {
-			client_set_scale(client_surface(c), c->mon->wlr_output->scale);
-		}
+		client_update_scale(c);
 		client_set_monitor(c, NULL, 0, true);
 
 		uint32_t serial = wlr_xdg_surface_schedule_configure(c->surface.xdg);
@@ -3392,6 +3427,12 @@ void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus) {
 
 	c->mon = m;
 
+	/* The preferred scale is per surface: moving to a monitor with a different
+	 * scale is not announced to the client by the output. */
+	if (m && !client_is_x11(c)) {
+		client_update_scale(c);
+	}
+
 	/* Scene graph sends surface leave/enter events on move and resize */
 	if (oldmon)
 		arrange(oldmon, false, false);
@@ -4181,6 +4222,10 @@ static void client_reassign_monitor(Client *c, Monitor *m) {
 		old_mon->prevsel = NULL;
 
 	c->mon = m;
+	/* Bypasses client_set_monitor(), so push the preferred scale here too. */
+	if (!client_is_x11(c)) {
+		client_update_scale(c);
+	}
 	if (!VISIBLEON(c, m))
 		client_reset_mon_tags(c, m, 0);
 	tag_ratio_state_seed_client(c);

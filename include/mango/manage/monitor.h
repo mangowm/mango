@@ -37,6 +37,7 @@ struct Monitor {
 	struct wl_listener frame;
 	struct wl_listener destroy;
 	struct wl_listener request_state;
+	struct wl_listener output_commit;
 	uint64_t frame_serial;		/* Incremented for every output frame. */
 	uint64_t last_resize_frame; /* Last frame that applied a resize. */
 	struct wl_listener destroy_lock_surface;
@@ -179,6 +180,13 @@ struct wlr_output_mode *get_nearest_output_mode(struct wlr_output *output,
 												float refresh);
 bool apply_rule_to_state(Monitor *m, const ConfigMonitorRule *rule,
 						 struct wlr_output_state *state);
+/*
+ * wp_fractional_scale_v1 only carries multiples of 1/120. Snap a configured
+ * scale to that grid so the value the compositor uses for its device boxes and
+ * the preferred_scale clients receive are the same number.
+ */
+float monitor_quantize_scale(float scale);
+void handle_output_commit(struct wl_listener *listener, void *data);
 bool blur_layer_on_wallpaper(uint32_t layer);
 
 #endif

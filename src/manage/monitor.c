@@ -599,6 +599,20 @@ void monitor_set_icc(Monitor *m, const char *path) {
 	snprintf(m->icc_path, sizeof(m->icc_path), "%s", path);
 }
 
+/*
+ * wp_fractional_scale_v1 only carries multiples of 1/120. Snap a configured
+ * scale to that grid so the value the compositor uses for its device boxes and
+ * the preferred_scale clients receive are the same number. Using the raw float
+ * (e.g. 1.333 instead of 4/3 on a 2560x1440 output) makes the scene draw the
+ * client's buffer into a box that is one pixel off, which resamples text.
+ */
+float monitor_quantize_scale(float scale) {
+	if (!(scale > 0.f)) {
+		return 1.f;
+	}
+	return roundf(scale * 120.f) / 120.f;
+}
+
 /* Applies display parameters from the rule to wlr_output_state; returns whether
  * a custom mode was set. */
 bool apply_rule_to_state(Monitor *m, const ConfigMonitorRule *rule,
@@ -640,7 +654,7 @@ bool apply_rule_to_state(Monitor *m, const ConfigMonitorRule *rule,
 		disable_adaptive_sync(m, state);
 	}
 	wlr_output_state_set_enabled(state, !m->prefer_disable);
-	wlr_output_state_set_scale(state, rule->scale);
+	wlr_output_state_set_scale(state, monitor_quantize_scale(rule->scale));
 	wlr_output_state_set_transform(state, rule->rr);
 	return mode_set;
 }
@@ -902,6 +916,8 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	LISTEN(&wlr_output->events.destroy, &m->destroy, handle_output_destroy);
 	LISTEN(&wlr_output->events.request_state, &m->request_state,
 		   handle_output_request_state);
+	LISTEN(&wlr_output->events.commit, &m->output_commit,
+		   handle_output_commit);
 
 	printstatus(IPC_WATCH_ARRANGGE);
 }
@@ -954,6 +970,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&m->frame.link);
 	wl_list_remove(&m->link);
 	wl_list_remove(&m->request_state.link);
+	wl_list_remove(&m->output_commit.link);
 	if (m->lock_surface)
 		handle_session_lock_surface_destroy(&m->destroy_lock_surface, NULL);
 	m->wlr_output->data = NULL;
@@ -1045,6 +1062,33 @@ void monitor_close(Monitor *m) {
 	if (server.selected_monitor) {
 		client_focus(client_focus_top(server.selected_monitor), 1);
 		printstatus(IPC_WATCH_ARRANGGE);
+	}
+}
+
+/*
+ * Re-announces the preferred scale after the output scale changed: it is a
+ * per-surface value, so clients (and layer surfaces) keep using the old one
+ * until we send the new one.
+ */
+void handle_output_commit(struct wl_listener *listener, void *data) {
+	Monitor *m = wl_container_of(listener, m, output_commit);
+	const struct wlr_output_event_commit *event = data;
+
+	if (!(event->state->committed & WLR_OUTPUT_STATE_SCALE)) {
+		return;
+	}
+
+	clients_update_scale_on_monitor(m);
+
+	LayerSurface *l;
+	uint32_t i;
+	for (i = 0; i < LENGTH(m->layers); i++) {
+		wl_list_for_each(l, &m->layers[i], link) {
+			if (l->layer_surface && l->layer_surface->surface) {
+				client_set_scale(l->layer_surface->surface,
+								 m->wlr_output->scale);
+			}
+		}
 	}
 }
 
@@ -1316,7 +1360,8 @@ void output_manager_apply_or_test(struct wlr_output_configuration_v1 *config,
 				config_head->state.custom_mode.refresh);
 
 		wlr_output_state_set_transform(&state, config_head->state.transform);
-		wlr_output_state_set_scale(&state, config_head->state.scale);
+		wlr_output_state_set_scale(
+			&state, monitor_quantize_scale(config_head->state.scale));
 
 		m->vrr_enable_failed = false;
 		if (config_head->state.adaptive_sync_enabled) {

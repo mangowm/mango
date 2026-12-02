@@ -95,6 +95,7 @@ struct Client {
 		struct wlr_xwayland_surface *xwayland;
 	} surface;
 	struct wl_listener commit;
+	float last_scale; /* Last scale sent through wp_fractional_scale_v1. */
 	struct wl_listener map;
 	struct wl_listener maximize;
 	struct wl_listener minimize;
@@ -314,6 +315,8 @@ void client_set_border_color(Client *c, const float color[4]);
 void client_set_state_colors(Client *c, const float border_color[4],
 							 const float dim_color[4]);
 void client_set_scale(struct wlr_surface *s, float scale);
+void client_update_scale(Client *c);
+void clients_update_scale_on_monitor(Monitor *m);
 
 /*
  * Clips the XWayland root surface via source_box.
