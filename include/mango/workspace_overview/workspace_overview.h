@@ -30,6 +30,7 @@ bool workspace_overview_handle_normal_drag_release(Client *c, double x,
 void workspace_overview_client_commit(Client *c);
 void workspace_overview_client_frame(Client *c);
 void workspace_overview_layers_changed(LayerSurface *layer);
+void workspace_overview_refresh_capture_shields(void);
 struct wlr_scene_tree *
 workspace_overview_layer_fadeout_parent(LayerSurface *layer);
 void workspace_overview_client_added(Client *c);

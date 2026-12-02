@@ -120,6 +120,14 @@ void wsov_layer_preview_add(struct wsov_cell *cell,
 	wlr_scene_buffer_set_color_encoding(node, source->color_encoding);
 	wlr_scene_buffer_set_color_range(node, source->color_range);
 	wlr_scene_node_place_below(&node->node, &cell->contents->node);
+	struct wlr_scene_rect *shield =
+		wlr_scene_rect_create(node->node.parent, 0, 0,
+							  (float[4]){0, 0, 0, 0xff});
+	if (!shield) {
+		wlr_scene_node_destroy(&node->node);
+		return;
+	}
+	wlr_scene_node_set_enabled(&shield->node, false);
 
 	struct wlr_fbox src_box = source->src_box;
 	if (src_box.width <= 0 || src_box.height <= 0)
@@ -127,6 +135,7 @@ void wsov_layer_preview_add(struct wsov_cell *cell,
 									source->buffer->height};
 	cell->layers[cell->layer_count++] = (struct wsov_layer_preview){
 		.node = node,
+		.shield = shield,
 		.layer = layer,
 		.workspace_x = sx - wsov.mon->m.x,
 		.workspace_y = sy - wsov.mon->m.y,
@@ -181,6 +190,7 @@ void wsov_remove_layer_previews(struct wsov_cell *cell, LayerSurface *layer) {
 		struct wsov_layer_preview *preview = &cell->layers[read];
 		if (preview->layer == layer) {
 			wlr_scene_node_destroy(&preview->node->node);
+			wlr_scene_node_destroy(&preview->shield->node);
 			continue;
 		}
 		if (write != read)
@@ -191,8 +201,10 @@ void wsov_remove_layer_previews(struct wsov_cell *cell, LayerSurface *layer) {
 }
 
 void wsov_destroy_layer_previews(struct wsov_cell *cell) {
-	for (int i = 0; i < cell->layer_count; i++)
+	for (int i = 0; i < cell->layer_count; i++) {
 		wlr_scene_node_destroy(&cell->layers[i].node->node);
+		wlr_scene_node_destroy(&cell->layers[i].shield->node);
+	}
 	free(cell->layers);
 	cell->layers = NULL;
 	cell->layer_count = 0;

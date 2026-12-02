@@ -574,6 +574,8 @@ void client_draw_group_bar(Client *c, struct ivec2 offsets) {
 	}
 }
 void client_draw_shield(Client *c, struct ivec2 clip_box) {
+	if (!c || !c->shield)
+		return;
 
 	int32_t shield_x = 0;
 	int32_t shield_y = 0;

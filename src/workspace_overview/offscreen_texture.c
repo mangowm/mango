@@ -728,6 +728,14 @@ void wsov_render_client(struct wlr_render_pass *pass, struct wsov_cell *cell,
 												  render_scale_y))
 					   : 0;
 	bool live = wsov_item_is_live(cell, item);
+	bool shield = server.active_capture_count > 0 && c &&
+				  c->shield_when_capture;
+	struct wlr_box shield_box = {
+		.x = window_box.x + border_x,
+		.y = window_box.y + border_y,
+		.width = MANGO_MAX(0, window_box.width - 2 * border_x),
+		.height = MANGO_MAX(0, window_box.height - 2 * border_y),
+	};
 	if (!wsov_item_has_effect_border(cell, item)) {
 		wsov_add_rect(pass,
 					  (struct wlr_box){window_box.x, window_box.y,
@@ -757,8 +765,13 @@ void wsov_render_client(struct wlr_render_pass *pass, struct wsov_cell *cell,
 		return;
 	/* Live clients own their surface and effects. Only the frame and non-live
 	 * content belong in the offscreen cell buffer. */
-	if (live)
+	if (live) {
+		if (shield) {
+			wsov_add_rect(pass, shield_box, (float[4]){0, 0, 0, 1},
+						  WLR_RENDER_BLEND_MODE_NONE);
+		}
 		return;
+	}
 
 	pixman_region32_t clip;
 	int clip_w = MANGO_MAX(1, (int)lround(cell->buffer_w * buffer_scale));
@@ -782,6 +795,10 @@ void wsov_render_client(struct wlr_render_pass *pass, struct wsov_cell *cell,
 		wsov_render_scene_surfaces(scene, scene->node.x, scene->node.y, &data);
 	} else {
 		wsov_render_scene_surfaces(scene, 0, 0, &data);
+	}
+	if (shield) {
+		wsov_add_rect(pass, shield_box, (float[4]){0, 0, 0, 1},
+					  WLR_RENDER_BLEND_MODE_NONE);
 	}
 	pixman_region32_fini(&clip);
 }
@@ -953,6 +970,10 @@ void wsov_render_client_unclipped(struct wlr_render_pass *pass,
 	};
 	wlr_surface_for_each_surface(client_surface(c), wsov_render_drag_surface,
 								 &drag);
+	if (server.active_capture_count > 0 && c && c->shield_when_capture) {
+		wsov_add_rect(pass, content_box, (float[4]){0, 0, 0, 1},
+					  WLR_RENDER_BLEND_MODE_NONE);
+	}
 	pixman_region32_fini(&clip);
 }
 
@@ -1309,6 +1330,22 @@ void wsov_render_all(void) {
 	double buffer_scale = wsov_output_scale();
 	for (int i = 0; i < wsov.cell_count; i++)
 		wsov_render_cell(&wsov.cells[i], buffer_scale);
+}
+
+void workspace_overview_refresh_capture_shields(void) {
+	if (!wsov_is_active())
+		return;
+
+	for (int i = 0; i < wsov.cell_count; i++) {
+		wsov.cells[i].contents_dirty = true;
+		wsov.cells[i].foreground_dirty = true;
+	}
+	wsov_mark_live_layout_dirty();
+	wsov_render_all();
+	wsov_apply_camera(wsov.progress);
+	if (wsov.mon) {
+		wlr_output_schedule_frame(wsov.mon->wlr_output);
+	}
 }
 
 void wsov_render_tags(uint32_t tags) {

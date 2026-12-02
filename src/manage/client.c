@@ -2270,6 +2270,9 @@ void init_client_properties(Client *c) {
 	c->image_capture_scene_surface = NULL;
 	c->image_capture_tree = NULL;
 	c->image_capture_source = NULL;
+	c->shield = NULL;
+	c->drag_card_shield = NULL;
+	c->overview_card_shield = NULL;
 
 	wl_list_init(&c->link);
 	wl_list_init(&c->flink);
@@ -2401,6 +2404,8 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 
 	c->shield =
 		wlr_scene_rect_create(c->scene, 0, 0, (float[4]){0, 0, 0, 0xff});
+	/* Keep the shield input-active: node_at_point() resolves this rect back to
+	 * the owning client instead of letting hit testing skip to lower nodes. */
 	wlr_scene_node_lower_to_bottom(&c->shield->node);
 	wlr_scene_node_set_enabled(&c->shield->node, false);
 
@@ -2743,6 +2748,9 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	if (c->image_capture_scene) {
 		wlr_scene_node_destroy(&c->image_capture_scene->tree.node);
 		c->image_capture_scene = NULL;
+		c->image_capture_tree = NULL;
+		c->image_capture_scene_surface = NULL;
+		c->image_capture_source = NULL;
 	}
 
 	init_client_properties(c);

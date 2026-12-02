@@ -493,6 +493,19 @@ void wsov_apply_camera(double progress) {
 				preview->node, &preview->src_box, px, py,
 				MANGO_MAX(1, (int)lround(preview->width * local_scale_x)),
 				MANGO_MAX(1, (int)lround(preview->height * local_scale_y)));
+			if (server.active_capture_count > 0 &&
+				preview->layer->shield_when_capture) {
+				int preview_w =
+					MANGO_MAX(1, (int)lround(preview->width * local_scale_x));
+				int preview_h =
+					MANGO_MAX(1, (int)lround(preview->height * local_scale_y));
+				wsov_place_rect_clipped(preview->shield, px, py, preview_w,
+										 preview_h, true);
+				wlr_scene_node_raise_to_top(&preview->shield->node);
+			} else if (preview->shield->node.enabled) {
+				wlr_scene_node_lower_to_bottom(&preview->shield->node);
+				wlr_scene_node_set_enabled(&preview->shield->node, false);
+			}
 		}
 	}
 	wsov_layout_live_projection();

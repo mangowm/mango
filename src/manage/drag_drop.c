@@ -17,11 +17,11 @@
 #include "mango/workspace_overview/workspace_overview.h"
 #include <limits.h>
 #include <math.h>
-#include <scenefx/types/wlr_scene.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/box.h>
 
@@ -117,6 +117,7 @@ static void client_drag_card_destroy_nodes(Client *c) {
 	if (c->drag_card_tree)
 		wlr_scene_node_destroy(&c->drag_card_tree->node);
 	c->drag_card_tree = NULL;
+	c->drag_card_shield = NULL;
 	c->need_output_flush = false;
 }
 
@@ -282,6 +283,16 @@ void client_drag_card_layout(Client *c) {
 		wlr_scene_buffer_set_opacity(
 			buffer, CLAMP_FLOAT(c->opacity_animation.current_opacity, 0.0, 1.0));
 	}
+
+	if (server.active_capture_count > 0 && c->shield_when_capture) {
+		wlr_scene_node_set_position(&c->drag_card_shield->node, 0, 0);
+		wlr_scene_rect_set_size(c->drag_card_shield, card.width, card.height);
+		wlr_scene_node_raise_to_top(&c->drag_card_shield->node);
+		wlr_scene_node_set_enabled(&c->drag_card_shield->node, true);
+	} else if (c->drag_card_shield->node.enabled) {
+		wlr_scene_node_lower_to_bottom(&c->drag_card_shield->node);
+		wlr_scene_node_set_enabled(&c->drag_card_shield->node, false);
+	}
 }
 
 bool client_drag_card_active(const Client *c) {
@@ -318,6 +329,14 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 		client_drag_card_destroy_nodes(c);
 		return false;
 	}
+
+	c->drag_card_shield =
+		wlr_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
+	if (!c->drag_card_shield) {
+		client_drag_card_destroy_nodes(c);
+		return false;
+	}
+	wlr_scene_node_set_enabled(&c->drag_card_shield->node, false);
 
 	client_drag_card_update(c, geometry);
 	if (c->group_bar)
