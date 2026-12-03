@@ -144,7 +144,7 @@ bool client_drag_begin(Client *c, double x, double y) {
 	 * receives a configure when it is placed after release.
 	 */
 	struct wlr_box card_geometry = c->geom;
-	if (c->drag_to_tile && config.drag_tile_to_tile && config.drag_tile_small) {
+	if (c->drag_to_tile && config.drag_tile_to_tile) {
 		int32_t source_width = MANGO_MAX(1, card_geometry.width);
 		int32_t source_height = MANGO_MAX(1, card_geometry.height);
 		int32_t max_width = MANGO_MAX(1, c->mon->m.width / 2);

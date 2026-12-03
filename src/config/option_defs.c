@@ -348,8 +348,6 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->float_full_to_top = atoi(value);
 	} else if (strcmp(key, "drag_tile_to_tile") == 0) {
 		config->drag_tile_to_tile = atoi(value);
-	} else if (strcmp(key, "drag_tile_small") == 0) {
-		config->drag_tile_small = atoi(value);
 	} else if (strcmp(key, "swipe_min_threshold") == 0) {
 		config->swipe_min_threshold = atoi(value);
 	} else if (strcmp(key, "gesture_live") == 0) {
@@ -2567,7 +2565,6 @@ void set_value_default() {
 	config.monocle_no_gap = 0;
 	config.snap_distance = 30;
 	config.drag_tile_to_tile = 1;
-	config.drag_tile_small = 1;
 	config.enable_floating_snap = 0;
 	config.float_full_to_top = 0;
 	config.swipe_min_threshold = 1;
@@ -2895,7 +2892,6 @@ void override_config(void) {
 		CLAMP_INT(config.xwayland_ignore_scale, 0, 1);
 	config.syncobj_enable = CLAMP_INT(config.syncobj_enable, 0, 1);
 	config.drag_tile_to_tile = CLAMP_INT(config.drag_tile_to_tile, 0, 1);
-	config.drag_tile_small = CLAMP_INT(config.drag_tile_small, 0, 1);
 	config.allow_tearing = CLAMP_INT(config.allow_tearing, 0, 2);
 	config.hdr_depth = CLAMP_INT(config.hdr_depth, 0, 2);
 	config.allow_shortcuts_inhibit =
