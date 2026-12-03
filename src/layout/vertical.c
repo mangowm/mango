@@ -209,7 +209,7 @@ void vertical_grid(Monitor *m) {
 			if (c->mon != m)
 				continue;
 			if (VISIBLEON(c, m) && !c->isunglobal &&
-				(!client_is_x11_popup(c) || ISFAKETILED(c))) {
+				ISFAKETILED(c)) {
 				ch = (m->w.height - 2 * target_gappo) * single_height_ratio;
 				cw = (m->w.width - 2 * target_gappo) * single_width_ratio;
 				target_geom.x = m->w.x + (m->w.width - cw) / 2;
@@ -230,7 +230,7 @@ void vertical_grid(Monitor *m) {
 			if (c->mon != m)
 				continue;
 			if (VISIBLEON(c, m) && !c->isunglobal &&
-				(!client_is_x11_popup(c) || ISFAKETILED(c))) {
+				ISFAKETILED(c)) {
 				if (i < 2)
 					row_pers[i] =
 						(c->grid_row_per > 0.0f) ? c->grid_row_per : 1.0f;
@@ -248,7 +248,7 @@ void vertical_grid(Monitor *m) {
 			if (c->mon != m)
 				continue;
 			if (VISIBLEON(c, m) && !c->isunglobal &&
-				(!client_is_x11_popup(c) || ISFAKETILED(c))) {
+				ISFAKETILED(c)) {
 				c->grid_col_idx = 0;
 				c->grid_row_idx = i;
 				c->grid_col_per = 1.0f;
@@ -299,7 +299,7 @@ void vertical_grid(Monitor *m) {
 		if (c->mon != m)
 			continue;
 		if (VISIBLEON(c, m) && !c->isunglobal &&
-			(!client_is_x11_popup(c) || ISFAKETILED(c))) {
+			ISFAKETILED(c)) {
 			int32_t c_idx = i / rows;
 			int32_t r_idx = i % rows;
 			if (r_idx == 0)
@@ -326,7 +326,7 @@ void vertical_grid(Monitor *m) {
 		if (c->mon != m)
 			continue;
 		if (VISIBLEON(c, m) && !c->isunglobal &&
-			(!client_is_x11_popup(c) || ISFAKETILED(c))) {
+			ISFAKETILED(c)) {
 			int32_t c_idx = i / rows;
 			int32_t r_idx = i % rows;
 
