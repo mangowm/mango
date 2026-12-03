@@ -677,12 +677,6 @@ static void wsov_clip_live_card_buffer(struct wlr_scene_buffer *buffer, int sx,
 	wlr_scene_buffer_set_source_box(buffer, &src);
 }
 
-/*
- * The live card is a scene tree instead of one texture. Apply the card's
- * output-space clip to every buffer in that tree, including buffers for
- * sub-surfaces and transient surface animations, so no child buffer can paint
- * past the workspace preview or the monitor it belongs to.
- */
 static void wsov_clip_live_card(struct wsov_cell *cell,
 								const struct wlr_box *clip) {
 	if (!cell || !clip)
@@ -905,7 +899,8 @@ void wsov_layout_live_projection_impl(void) {
 		if (!cell->live_lower_tree || !cell->live_upper_tree ||
 			cell->live_surface_count <= 0)
 			continue;
-		if (!wsov_cell_live_content_visible_in_view(cell, &view)) {
+		if (!wsov_cell_live_content_visible_in_view(cell, &view) ||
+			(wsov.closing && cell->tag != wsov.camera_tag)) {
 			for (int i = 0; i < cell->live_surface_count; i++) {
 				wlr_scene_node_set_enabled(
 					&cell->live_surfaces[i]->scene_surface->buffer->node,

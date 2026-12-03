@@ -1037,7 +1037,11 @@ static void nag_setup_surface(void) {
 
 	nag_compute_layout(0);
 	zwlr_layer_surface_v1_set_size(nag.layer_surface, 0, nag.height);
-	zwlr_layer_surface_v1_set_exclusive_zone(nag.layer_surface, nag.height);
+	/* Do not reserve space: shrinking the usable area resizes every other
+	 * layer surface (bars, panels). Clients such as Quickshell then race
+	 * their wp_viewport source against a stale buffer and the compositor
+	 * has to kill their connection with a protocol error. Overlay instead. */
+	zwlr_layer_surface_v1_set_exclusive_zone(nag.layer_surface, 0);
 	wl_surface_commit(nag.surface);
 }
 

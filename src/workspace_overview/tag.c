@@ -232,13 +232,7 @@ bool wsov_set_target_from_point(double x, double y) {
 		return false;
 
 	wsov.target_tag = cell->tag;
-	/*
-	 * Keep the opening camera anchored to the card it started from. The target
-	 * and focus may still follow pointer motion, but changing camera_tag while
-	 * the zoom is in progress makes the camera jump to another card.
-	 */
-	if (!wsov.animating)
-		wsov.camera_tag = cell->tag;
+	wsov.camera_tag = cell->tag;
 	return true;
 }
 
@@ -435,8 +429,7 @@ void wsov_select_direction(int dir_x, int dir_y) {
 
 	wsov.target_tag = target->tag;
 	wsov.scroll_center_tag = target->tag;
-	if (!wsov.animating)
-		wsov.camera_tag = wsov.target_tag;
+	wsov.camera_tag = wsov.target_tag;
 	wsov_animate_scroll_to_target();
 	wsov_refresh_target_selection();
 }
