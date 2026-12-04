@@ -1014,6 +1014,7 @@ void resize_tile_client(Client *gc, bool isdrag, int32_t offsetx,
 	if (gc->mon->last_resize_frame == gc->mon->frame_serial)
 		return;
 	gc->mon->last_resize_frame = gc->mon->frame_serial;
+	gc->mon->resize_ignore_skip_frame = true;
 
 	const Layout *current_layout =
 		gc->mon->pertag->ltidxs[get_client_tag_idx(gc)];
