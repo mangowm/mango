@@ -22,6 +22,7 @@
 #include "mango/manage/client.h"
 #include "mango/manage/layer.h"
 #include "mango/manage/misc.h"
+#include "mango/manage/monitor_state.h"
 #include "mango/manage/tab.h"
 #include "mango/manage/xwayland_primary.h"
 #include "mango/workspace_overview/workspace_overview.h"
@@ -652,6 +653,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	int32_t ji;
 	Monitor *m = NULL;
 	bool custom_monitor_mode = false;
+	SavedMonitorState *saved_monitor = NULL;
 
 	if (server.pending_headless_output_name != NULL &&
 		wlr_output_is_headless(wlr_output)) {
@@ -668,6 +670,8 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 		}
 		return;
 	}
+
+	saved_monitor = monitor_state_cache_lookup(wlr_output);
 
 	struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
 	m = wlr_output->data = ecalloc(1, sizeof(*m));
@@ -844,32 +848,18 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	// Adds it to the global monitor list.
 	wl_list_insert(&server.monitors, &m->link);
 
-	// Initializes Pertag and related state.
 	m->pertag = calloc(1, sizeof(Pertag));
-	for (int i = 0; i < PERTAG_SLOTS; i++)
-		m->pertag->scroller_state[i] = NULL;
-
-	if (server.chvt_backup_tag &&
-		regex_match(server.chvt_backup_monitor_name, m->wlr_output->name)) {
-		m->tagset[0] = m->tagset[1] =
-			(1 << (server.chvt_backup_tag - 1)) & TAGMASK;
-		m->pertag->curtag = m->pertag->prevtag = server.chvt_backup_tag;
-		server.chvt_backup_tag = 0;
-		memset(server.chvt_backup_monitor_name, 0,
-			   sizeof(server.chvt_backup_monitor_name));
-	} else {
-		m->tagset[0] = m->tagset[1] = 1;
-		m->pertag->curtag = m->pertag->prevtag = 1;
-	}
+	m->tagset[0] = m->tagset[1] = 1;
+	m->pertag->curtag = m->pertag->prevtag = 1;
 
 	for (i = 0; i <= config.tag_num; i++) {
 		m->pertag->nmasters[i] = config.default_nmaster;
 		m->pertag->mfacts[i] = config.default_mfact;
 		m->pertag->ltidxs[i] = &layouts[0];
 	}
-
-	// Applies the tag rule.
 	parse_tagrule(m);
+	if (saved_monitor)
+		monitor_state_cache_restore(m, saved_monitor);
 
 	if (config.blur) {
 		/*
@@ -963,6 +953,9 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	wlr_output_layout_remove(server.output_layout, m->wlr_output);
 
 	monitor_close(m);
+	m->iscleanuping = false;
+	arrange(m, false, true);
+	m->iscleanuping = true;
 	if (m->blur) {
 		wlr_scene_node_destroy(&m->blur->node);
 		m->blur = NULL;
@@ -979,15 +972,17 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	}
 	m->wlr_output->data = NULL;
 
+	monitor_state_cache_save(m);
 	cleanup_monitor_dwindle(m);
 	cleanup_monitor_scroller(m);
 	cleanup_monitor_tab(m);
 	cleanup_monitor_tag_ratio_states(m);
+	free(m->pertag);
+	m->pertag = NULL;
 
 	wlr_color_transform_unref(m->icc_transform);
 	m->icc_transform = NULL;
 	wlr_output_state_finish(&m->pending);
-	free(m->pertag);
 	free(m);
 }
 
@@ -1458,7 +1453,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		monitor_stop_skip_frame_timer(m);
 	}
 
-	/* WSOV nodes are shared scene nodes; every output must refresh before commit. */
+	/* WSOV nodes are shared scene nodes; every output must refresh before
+	 * commit. */
 	if (workspace_overview_is_active())
 		workspace_overview_prepare_output_frame(m);
 

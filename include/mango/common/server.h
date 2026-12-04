@@ -153,6 +153,7 @@ struct MangoServer {
 	struct wl_list monitors;
 	Monitor *selected_monitor;
 	struct wlr_scene_output_layout *scene_layout;
+	struct MonitorStateCache *monitor_state_cache;
 
 	/* Layout / gestures */
 	int32_t enable_gaps; /* enables gaps; used by toggle_gaps */
@@ -170,9 +171,7 @@ struct MangoServer {
 	bool render_border;
 
 	/* Other runtime state */
-	uint32_t chvt_backup_tag;
 	bool allow_frame_scheduling;
-	char chvt_backup_monitor_name[32];
 	bool cursor_hidden;
 	bool tag_combo;
 	char cli_config_path[1024];

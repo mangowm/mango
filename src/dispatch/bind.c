@@ -97,13 +97,6 @@ int32_t change_vt(const Arg *arg) {
 
 	server.allow_frame_scheduling = false;
 
-	if (server.selected_monitor) {
-		server.chvt_backup_tag = server.selected_monitor->pertag->curtag;
-		strncpy(server.chvt_backup_monitor_name,
-				server.selected_monitor->wlr_output->name,
-				sizeof(server.chvt_backup_monitor_name) - 1);
-	}
-
 	wlr_session_change_vt(server.session, arg->ui);
 
 	ts.tv_sec = 0;
