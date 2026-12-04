@@ -541,6 +541,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 						// client.
 			}
 		}
+	} else if (pointer_process_trackpad_axis(event)) {
+		return;
 	}
 
 	target_scroll_factor =
