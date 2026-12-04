@@ -296,14 +296,12 @@ static bool client_scene_buffer_get_box(struct wlr_scene_buffer *buffer,
 	return width > 0 && height > 0;
 }
 
-bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
-									struct wlr_fbox *src) {
-	if (!buffer || !buffer->buffer) {
+bool client_source_box_clamp(struct wlr_fbox *src, double max_width,
+							 double max_height) {
+	if (!src || max_width <= 0.0 || max_height <= 0.0) {
 		return false;
 	}
 
-	double max_width = buffer->buffer->width;
-	double max_height = buffer->buffer->height;
 	/*
 	 * Transform math can leave tiny negative coordinates after converting a
 	 * clip back to buffer space. scenefx asserts that source boxes are
@@ -315,6 +313,14 @@ bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
 	src->width = fmax(0.0, fmin(src->width, max_width - src->x));
 	src->height = fmax(0.0, fmin(src->height, max_height - src->y));
 	return !wlr_fbox_empty(src);
+}
+
+bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
+									struct wlr_fbox *src) {
+	if (!buffer || !buffer->buffer)
+		return false;
+	return client_source_box_clamp(src, buffer->buffer->width,
+								   buffer->buffer->height);
 }
 
 static bool client_scene_buffer_crop(struct wlr_scene_buffer *buffer,

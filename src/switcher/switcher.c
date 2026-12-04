@@ -1,4 +1,5 @@
 #include "mango/switcher/switcher.h"
+#include "mango/animation/client.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/draw/title-message-bar.h"
@@ -63,6 +64,10 @@ void switcher_tile_layout(struct switcher_tile *tile) {
 		};
 		struct wlr_fbox src;
 		client_surface_get_source_box(s, &surface_box, &src);
+		if (!client_buffer_clamp_source_box(entry->buffer, &src)) {
+			wlr_scene_node_set_enabled(&entry->buffer->node, false);
+			continue;
+		}
 		wlr_scene_node_set_enabled(&entry->buffer->node, true);
 		wlr_scene_buffer_set_source_box(entry->buffer, &src);
 		wlr_scene_node_set_position(&entry->buffer->node, cx0, cy0);
