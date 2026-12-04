@@ -74,6 +74,8 @@ void client_start_focus_animation(Client *c, bool focused);
 bool client_step_focus_animation(Client *c, double linear_progress);
 bool client_set_focus_opacity(Client *c);
 bool client_draw_frame(Client *c);
+bool client_source_box_clamp(struct wlr_fbox *src, double max_width,
+							 double max_height);
 bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
 									struct wlr_fbox *src);
 

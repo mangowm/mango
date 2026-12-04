@@ -111,7 +111,16 @@ void wsov_layer_preview_add(struct wsov_cell *cell,
 		wlr_scene_buffer_create(wsov.root, source->buffer);
 	if (!node)
 		return;
-	wlr_scene_buffer_set_source_box(node, &source->src_box);
+	struct wlr_fbox src_box = source->src_box;
+	if (wlr_fbox_empty(&src_box))
+		src_box = (struct wlr_fbox){0, 0, source->buffer->width,
+								   source->buffer->height};
+	if (!client_source_box_clamp(&src_box, source->buffer->width,
+								 source->buffer->height)) {
+		wlr_scene_node_destroy(&node->node);
+		return;
+	}
+	wlr_scene_buffer_set_source_box(node, &src_box);
 	wlr_scene_buffer_set_transform(node, source->transform);
 	wlr_scene_buffer_set_filter_mode(node, WLR_SCALE_FILTER_BILINEAR);
 	wlr_scene_buffer_set_opacity(node, 1.0f);
@@ -129,10 +138,15 @@ void wsov_layer_preview_add(struct wsov_cell *cell,
 	}
 	wlr_scene_node_set_enabled(&shield->node, false);
 
-	struct wlr_fbox src_box = source->src_box;
+	src_box = source->src_box;
 	if (src_box.width <= 0 || src_box.height <= 0)
 		src_box = (struct wlr_fbox){0, 0, source->buffer->width,
 									source->buffer->height};
+	if (!client_source_box_clamp(&src_box, source->buffer->width,
+								 source->buffer->height)) {
+		wlr_scene_node_destroy(&node->node);
+		return;
+	}
 	cell->layers[cell->layer_count++] = (struct wsov_layer_preview){
 		.node = node,
 		.shield = shield,

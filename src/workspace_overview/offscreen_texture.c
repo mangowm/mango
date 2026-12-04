@@ -213,10 +213,17 @@ void wsov_capture_bar_buffer(struct wsov_bar_item *item,
 		return;
 	int width = node->dst_width > 0 ? node->dst_width : node->buffer->width;
 	int height = node->dst_height > 0 ? node->dst_height : node->buffer->height;
+	struct wlr_fbox src_box = node->src_box;
+	if (wlr_fbox_empty(&src_box))
+		src_box = (struct wlr_fbox){0, 0, buffer->width, buffer->height};
+	if (!client_source_box_clamp(&src_box, buffer->width, buffer->height)) {
+		wlr_buffer_unlock(buffer);
+		return;
+	}
 	item->buffers[item->buffer_count++] = (struct wsov_bar_buffer){
 		.box = {lx, ly, width, height},
 		.buffer = buffer,
-		.src_box = node->src_box,
+		.src_box = src_box,
 		.dst_width = node->dst_width,
 		.dst_height = node->dst_height,
 		.transform = node->transform,
@@ -602,6 +609,8 @@ void wsov_render_scene_buffer(struct wlr_scene_buffer *scene_buffer, int sx,
 		source_box = (struct wlr_fbox){0, 0, scene_buffer->buffer->width,
 									   scene_buffer->buffer->height};
 	}
+	if (!client_source_box_clamp(&source_box, texture->width, texture->height))
+		return;
 	struct wlr_color_primaries primaries = {0};
 	if (scene_surface)
 		wlr_color_primaries_from_named(&primaries, scene_buffer->primaries);
@@ -856,6 +865,8 @@ static void wsov_render_drag_surface(struct wlr_surface *surface, int sx,
 	src.y += src.height * (dst_in_content.y - dst.y) / dst.height;
 	src.width *= (double)dst_in_content.width / dst.width;
 	src.height *= (double)dst_in_content.height / dst.height;
+	if (!client_source_box_clamp(&src, texture->width, texture->height))
+		return;
 
 	float alpha = CLAMP_FLOAT(
 		drag->item->client->opacity_animation.current_opacity, 0.0, 1.0);
@@ -1002,6 +1013,8 @@ void wsov_render_bar_item_at(struct wlr_render_pass *pass,
 		struct wlr_fbox src = snapshot->src_box;
 		if (src.width <= 0 || src.height <= 0)
 			src = (struct wlr_fbox){0, 0, buffer_w, buffer_h};
+		if (!client_source_box_clamp(&src, texture->width, texture->height))
+			continue;
 		int dst_w = snapshot->dst_width > 0 ? snapshot->dst_width : buffer_w;
 		int dst_h = snapshot->dst_height > 0 ? snapshot->dst_height : buffer_h;
 		float alpha = snapshot->opacity;

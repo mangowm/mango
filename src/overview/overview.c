@@ -220,6 +220,10 @@ void overview_layout_card(Client *c) {
 		};
 		struct wlr_fbox src;
 		client_surface_get_source_box(es, &surface_box, &src);
+		if (!client_buffer_clamp_source_box(entry->buffer, &src)) {
+			wlr_scene_node_set_enabled(&entry->buffer->node, false);
+			continue;
+		}
 		wlr_scene_node_set_enabled(&entry->buffer->node, true);
 		wlr_scene_node_set_position(&entry->buffer->node, cx0, cy0);
 		wlr_scene_buffer_set_dest_size(entry->buffer, cw, ch);

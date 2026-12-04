@@ -289,6 +289,10 @@ void wsov_place_buffer_clipped(struct wlr_scene_buffer *node,
 						   wlr_output_transform_invert(node->transform),
 						   oriented_w, oriented_h);
 	}
+	if (!client_buffer_clamp_source_box(node, &src)) {
+		wlr_scene_node_set_enabled(&node->node, false);
+		return;
+	}
 
 	wlr_scene_node_set_enabled(&node->node, true);
 	wlr_scene_node_set_position(&node->node, visible.x, visible.y);

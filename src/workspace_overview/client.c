@@ -668,6 +668,10 @@ static void wsov_clip_live_card_buffer(struct wlr_scene_buffer *buffer, int sx,
 						   wlr_output_transform_invert(buffer->transform),
 						   oriented_w, oriented_h);
 	}
+	if (!client_buffer_clamp_source_box(buffer, &src)) {
+		wlr_scene_node_set_enabled(&buffer->node, false);
+		return;
+	}
 
 	wlr_scene_node_set_enabled(&buffer->node, true);
 	wlr_scene_node_set_position(&buffer->node,
@@ -876,6 +880,10 @@ static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 	src.y += src.height * (visible.y - dst.y) / dst.height;
 	src.width *= (double)visible.width / dst.width;
 	src.height *= (double)visible.height / dst.height;
+	if (!client_buffer_clamp_source_box(buffer, &src)) {
+		wlr_scene_node_set_enabled(&buffer->node, false);
+		return;
+	}
 
 	wlr_scene_node_set_enabled(&buffer->node, true);
 	wlr_scene_node_set_position(&buffer->node, visible.x, visible.y);
