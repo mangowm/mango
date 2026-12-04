@@ -85,6 +85,49 @@ static bool fire_gesture_motion(uint32_t motion, uint32_t fingers) {
 	return handled;
 }
 
+static bool gesture_has_axis_binding(uint32_t motion) {
+	for (int32_t i = 0; i < config.gesture_bindings_count; i++) {
+		const GestureBinding *g = &config.gesture_bindings[i];
+		if (g->func != move_resize && gesture_binding_matches(g, motion, 2)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool pointer_process_trackpad_axis(const struct wlr_pointer_axis_event *event) {
+	uint32_t motion;
+	int32_t direction;
+
+	if (event->delta == 0) {
+		return false;
+	}
+
+	if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+		motion = event->delta > 0 ? SWIPE_DOWN : SWIPE_UP;
+	} else {
+		motion = event->delta > 0 ? SWIPE_RIGHT : SWIPE_LEFT;
+	}
+	direction = event->delta > 0 ? 1 : -1;
+
+	if (!gesture_has_axis_binding(motion)) {
+		return false;
+	}
+
+	if ((int32_t)event->time_msec - server.axis_apply_time >
+			(int32_t)config.axis_bind_apply_timeout ||
+		server.axis_apply_dir * direction < 0) {
+		keyboard_cancel_pending_release_bind();
+		fire_gesture_motion(motion, 2);
+		server.axis_apply_time = event->time_msec;
+	} else {
+		server.axis_apply_time = event->time_msec;
+	}
+	server.axis_apply_dir = direction;
+
+	return true;
+}
+
 static bool pinch_find_binding(uint32_t motion, uint32_t fingers,
 							   const GestureBinding **out) {
 	for (int32_t i = 0; i < config.gesture_bindings_count; i++) {
