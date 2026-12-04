@@ -252,9 +252,9 @@ static bool client_scene_buffer_get_box(struct wlr_scene_buffer *buffer,
 	return width > 0 && height > 0;
 }
 
-static bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
-										   struct wlr_fbox *src) {
-	if (!buffer->buffer) {
+bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
+									struct wlr_fbox *src) {
+	if (!buffer || !buffer->buffer) {
 		return false;
 	}
 

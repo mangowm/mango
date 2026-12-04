@@ -273,6 +273,10 @@ void client_drag_card_layout(Client *c) {
 		};
 		struct wlr_fbox source;
 		client_surface_get_source_box(entry->surface, &surface_box, &source);
+		if (!client_buffer_clamp_source_box(buffer, &source)) {
+			wlr_scene_node_set_enabled(&buffer->node, false);
+			continue;
+		}
 
 		wlr_scene_node_set_enabled(&buffer->node, true);
 		wlr_scene_node_set_position(&buffer->node, visible.x, visible.y);
