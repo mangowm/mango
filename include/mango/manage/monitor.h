@@ -39,6 +39,7 @@ struct Monitor {
 	struct wl_listener request_state;
 	uint64_t frame_serial;		/* Incremented for every output frame. */
 	uint64_t last_resize_frame; /* Last frame that applied a resize. */
+	bool resize_ignore_skip_frame; /* Present the frame after a tile resize. */
 	struct wl_listener destroy_lock_surface;
 	struct wl_listener commit_lock_surface;
 	struct wlr_session_lock_surface_v1 *lock_surface;

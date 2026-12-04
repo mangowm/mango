@@ -673,6 +673,8 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	m = wlr_output->data = ecalloc(1, sizeof(*m));
 	wlr_output_state_init(&m->pending);
 	m->frame_serial = 1;
+	m->last_resize_frame = 0;
+	m->resize_ignore_skip_frame = false;
 
 	m->iscleanuping = false;
 	m->skip_frame_timeout =
@@ -1412,6 +1414,7 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	struct timespec now;
 	bool need_more_frames = false;
 	bool resizing_on_this_mon = false;
+	bool resize_ignore_skip_frame;
 
 	if (server.session && !server.session->active) {
 		return;
@@ -1421,6 +1424,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		return;
 
 	m->frame_serial++;
+	resize_ignore_skip_frame = m->resize_ignore_skip_frame;
+	m->resize_ignore_skip_frame = false;
 
 	// Draws layers and fade-out effects.
 	for (i = 0; i < LENGTH(m->layers); i++) {
@@ -1444,7 +1449,7 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 			resizing_on_this_mon = true;
 	}
 	if (!config.animations && !server.grab_client && !need_more_frames &&
-		resizing_on_this_mon) {
+		resizing_on_this_mon && !resize_ignore_skip_frame) {
 		monitor_check_skip_frame_timeout(m);
 		goto skip;
 	}
