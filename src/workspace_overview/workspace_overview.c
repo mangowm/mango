@@ -291,6 +291,11 @@ bool workspace_overview_is_closing_on(const Monitor *m) {
 	return m && m->workspace_overview && m->workspace_overview->closing;
 }
 
+bool workspace_overview_is_capturing_layout_on(const Monitor *m) {
+	return m && m->workspace_overview &&
+		   m->workspace_overview->capturing_layout;
+}
+
 bool workspace_overview_pointer_is_pressed(void) {
 	return wsov_pressed_state() != NULL;
 }
