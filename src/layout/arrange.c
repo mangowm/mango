@@ -1071,6 +1071,7 @@ void reset_size_per_mon(Monitor *m, double total_left_stack_weight,
 
 	wl_list_for_each(c, &server.clients, link) {
 		if (m->is_ws_overview && c->wsov_hidden &&
+			!workspace_overview_is_capturing_layout_on(m) &&
 			!workspace_overview_is_closing_on(m))
 			continue;
 		if (!VISIBLEON(c, m) || !ISFAKETILED(c))
@@ -1114,6 +1115,8 @@ void reset_size_per_mon(Monitor *m, double total_left_stack_weight,
 }
 
 static bool wsov_hidden_from_arrange(Monitor *m, Client *c) {
+	if (workspace_overview_is_capturing_layout_on(m))
+		return false;
 	return m->is_ws_overview && c->wsov_hidden &&
 		   !workspace_overview_is_closing_on(m);
 }

@@ -405,15 +405,6 @@ void wsov_capture_workspace_tags(uint32_t tags) {
 	sync_tag_ratio_state_from_clients(m, saved_curtag);
 	config.tag_gather = false;
 
-	Client *c;
-	wl_list_for_each(c, &server.clients, link) {
-		if (c->mon == m && !client_is_unmanaged(c) &&
-			(c->isglobal || (c->tags & selected))) {
-			c->wsov_hidden = false;
-			client_update_visibility(c);
-		}
-	}
-
 	for (int i = 0; i < wsov.cell_count; i++) {
 		struct wsov_cell *cell = &wsov.cells[i];
 		uint32_t tag = cell->tag;
@@ -438,13 +429,6 @@ void wsov_capture_workspace_tags(uint32_t tags) {
 	m->prevsel = saved_prevsel;
 	config.tag_gather = saved_tag_gather;
 
-	wl_list_for_each(c, &server.clients, link) {
-		if (c->mon == m && !client_is_unmanaged(c) &&
-			(c->isglobal || (c->tags & selected))) {
-			c->wsov_hidden = true;
-			client_update_visibility(c);
-		}
-	}
 	for (int i = 0; i < wsov.cell_count; i++) {
 		struct wsov_cell *cell = &wsov.cells[i];
 		if (selected & wsov_tag_bit(cell->tag))
