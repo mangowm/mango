@@ -1446,7 +1446,7 @@ void arrange(Monitor *m, bool want_animation, bool from_view) {
 	tab_sync_monitor(m);
 
 	bool is_tag0 = is_special_active(m);
-	special_sync_top_layer(is_tag0);
+	special_sync_top_layer(m, is_tag0);
 	int32_t saved_oh = m->gappoh, saved_ov = m->gappov;
 	int32_t saved_ih = m->gappih, saved_iv = m->gappiv;
 

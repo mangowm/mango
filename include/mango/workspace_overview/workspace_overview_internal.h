@@ -255,6 +255,7 @@ struct wsov_state {
 	int drag_grab_y;
 	int drag_preview_x;
 	int drag_preview_y;
+	bool drag_preview_global;
 	struct wlr_scene_tree *drag_tree;
 	struct wlr_scene_buffer *drag_group_bar;
 	struct wlr_buffer *drag_group_bar_buffer;

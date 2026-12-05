@@ -392,7 +392,7 @@ bool wsov_open(Monitor *m, WorkspaceOverviewLayout layout) {
 		return false;
 	}
 
-	wsov.root = wlr_scene_tree_create(server.layers[LyrSpecialOverlay]);
+	wsov.root = wlr_scene_tree_create(m->scene_layers[LyrSpecialOverlay]);
 	if (!wsov.root) {
 		m->workspace_overview = NULL;
 		free(state);
@@ -409,7 +409,7 @@ bool wsov_open(Monitor *m, WorkspaceOverviewLayout layout) {
 	if (!server.exclusive_focus)
 		mango_seat_keyboard_notify_clear_focus(server.seat);
 	wsov.direct_layer_tree =
-		wlr_scene_tree_create(server.layers[LyrSpecialOverlay]);
+		wlr_scene_tree_create(m->scene_layers[LyrSpecialOverlay]);
 	if (wsov.direct_layer_tree) {
 		wsov.direct_top_tree = wlr_scene_tree_create(wsov.direct_layer_tree);
 		wsov.direct_overlay_tree =

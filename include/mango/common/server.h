@@ -47,12 +47,15 @@ struct MangoServer {
 	struct wlr_backend *backend;
 	struct wlr_backend *headless_backend;
 	const char *pending_headless_output_name;
-	struct wlr_scene *scene;
-	struct wlr_scene_tree *layers[NUM_LAYERS];
-	struct wlr_scene_tree *layers_wrap[NUM_LAYERS];
+	/* Temporary scene used while a drag card must span monitors. */
+	struct wlr_scene *drag_scene;
+	bool scene_merged;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_compositor *compositor;
+	struct wlr_color_manager_v1 *color_manager;
+	struct wlr_linux_dmabuf_v1 *linux_dmabuf;
+	struct wlr_gamma_control_manager_v1 *gamma_control_manager;
 
 	/* wlroots globals */
 	struct wlr_xdg_shell *xdg_shell;
@@ -82,11 +85,8 @@ struct MangoServer {
 	struct wlr_session *session;
 
 	/* Session lock */
-	struct wlr_scene_rect *root_bg;
 	struct wlr_session_lock_manager_v1 *session_lock_manager;
-	struct wlr_scene_rect *locked_bg;
 	struct wlr_session_lock_v1 *current_lock;
-	struct wlr_scene_tree *drag_icon;
 	struct wlr_cursor_shape_manager_v1 *cursor_shape_manager;
 	struct wlr_pointer_constraints_v1 *pointer_constraints;
 	struct wlr_relative_pointer_manager_v1 *relative_pointer_manager;
@@ -152,7 +152,6 @@ struct MangoServer {
 	struct wlr_box scene_geometry;
 	struct wl_list monitors;
 	Monitor *selected_monitor;
-	struct wlr_scene_output_layout *scene_layout;
 
 	/* Layout / gestures */
 	int32_t enable_gaps; /* enables gaps; used by toggle_gaps */

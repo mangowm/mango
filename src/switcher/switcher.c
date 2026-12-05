@@ -456,7 +456,8 @@ void switcher_open(int scope, int dir) {
 	}
 
 	switcher_state.tree =
-		wlr_scene_tree_create(server.layers[LyrSpecialOverlay]);
+		wlr_scene_tree_create(
+			switcher_state.mon->scene_layers[LyrSpecialOverlay]);
 	switcher_state.bg =
 		wlr_scene_rect_create(switcher_state.tree, 1, 1, switcher_panel_color);
 	switcher_state.tiles = ecalloc(n, sizeof(*switcher_state.tiles));

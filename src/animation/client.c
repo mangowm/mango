@@ -1459,12 +1459,13 @@ void init_fadeout_client(Client *c) {
 		int32_t abs_y = c->animation.current.y + (int32_t)c->bw;
 		wlr_scene_node_set_position(&c->ov_card_tree->node, abs_x, abs_y);
 		fadeout_client->scene = wlr_scene_tree_snapshot(
-			&c->ov_card_tree->node, server.layers[LyrFadeOut]);
+			&c->ov_card_tree->node, c->mon->scene_layers[LyrFadeOut]);
 		overview_destroy_card(c);
 		c->overview_scene_surface = NULL;
 	} else {
 		fadeout_client->scene =
-			wlr_scene_tree_snapshot(&c->scene->node, server.layers[LyrFadeOut]);
+			wlr_scene_tree_snapshot(&c->scene->node,
+									c->mon->scene_layers[LyrFadeOut]);
 	}
 	c->snapshot_temp_visible = false;
 	client_update_visibility(c);

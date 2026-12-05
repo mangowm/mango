@@ -1041,8 +1041,18 @@ void wsov_layout_drag_live_projection(void) {
 		.height = MANGO_MAX(1, window_box.height - 2 * border_y),
 	};
 	struct wlr_box monitor_clip = wsov_monitor_clip();
-	if (wsov.drag_tree->node.parent != wsov.root) {
+	if (wsov.drag_preview_global) {
 		monitor_clip = server.scene_geometry;
+		wlr_scene_node_raise_to_top(&wsov.drag_tree->node);
+	} else {
+		Monitor *drag_mon =
+			monitor_at_point(wsov.drag_tree->node.x + 1,
+							 wsov.drag_tree->node.y + 1);
+		if (!drag_mon)
+			drag_mon = wsov.mon;
+		if (drag_mon)
+			monitor_clip = (struct wlr_box){
+				0, 0, drag_mon->m.width, drag_mon->m.height};
 		wlr_scene_node_raise_to_top(&wsov.drag_tree->node);
 	}
 
