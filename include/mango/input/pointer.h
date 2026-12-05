@@ -64,6 +64,7 @@ void pointer_client_destroyed(Client *c);
 void pointer_client_replaced(Client *old, Client *new);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
 void pointer_warp_to_constraint_hint(void);
+void pointer_rehome_drag_icon(Monitor *closing_monitor);
 void handle_drag_icon_destroy(struct wl_listener *listener, void *data);
 void handle_pointer_constraint_destroy(struct wl_listener *listener,
 									   void *data);

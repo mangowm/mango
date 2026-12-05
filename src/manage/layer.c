@@ -284,7 +284,7 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 	LayerSurface *l = wl_container_of(listener, l, surface_commit);
 	struct wlr_layer_surface_v1 *layer_surface = l->layer_surface;
 	struct wlr_scene_tree *scene_layer =
-		server.layers[layermap[layer_surface->current.layer]];
+		monitor_scene_layer(l->mon, layermap[layer_surface->current.layer]);
 	struct wlr_layer_surface_v1_state old_state;
 	struct wlr_box box = l->geom;
 	bool mapped_changed = l->mapped != layer_surface->surface->mapped;
@@ -382,7 +382,7 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 			wlr_scene_node_reparent(
 				&l->popups->node,
 				(layer_surface->current.layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP
-					 ? server.layers[LyrTop]
+					 ? l->mon->scene_layers[LyrTop]
 					 : scene_layer));
 		}
 	}
@@ -537,13 +537,19 @@ void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	struct wlr_layer_surface_v1 *layer_surface = data;
 	LayerSurface *l = NULL;
 	struct wlr_surface *surface = layer_surface->surface;
-	struct wlr_scene_tree *scene_layer =
-		server.layers[layermap[layer_surface->pending.layer]];
 
 	if (!layer_surface->output &&
 		!(layer_surface->output = server.selected_monitor
 									  ? server.selected_monitor->wlr_output
 									  : NULL)) {
+		wlr_layer_surface_v1_destroy(layer_surface);
+		return;
+	}
+
+	Monitor *m = layer_surface->output->data;
+	struct wlr_scene_tree *scene_layer =
+		monitor_scene_layer(m, layermap[layer_surface->pending.layer]);
+	if (!scene_layer) {
 		wlr_layer_surface_v1_destroy(layer_surface);
 		return;
 	}
@@ -555,10 +561,29 @@ void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	LISTEN(&surface->events.unmap, &l->unmap, handle_layer_surface_unmap);
 
 	l->layer_surface = layer_surface;
-	l->mon = layer_surface->output->data;
+	l->mon = m;
 	l->scene_layer =
 		wlr_scene_layer_surface_v1_create(scene_layer, layer_surface);
+	if (!l->scene_layer || !l->scene_layer->tree) {
+		wl_list_remove(&l->unmap.link);
+		layer_surface->data = NULL;
+		free(l);
+		wlr_layer_surface_v1_destroy(layer_surface);
+		return;
+	}
 	l->scene = l->scene_layer->tree;
+	l->popups = surface->data = wlr_scene_tree_create(
+		layer_surface->current.layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP
+			? l->mon->scene_layers[LyrTop]
+			: scene_layer);
+	if (!l->popups) {
+		wl_list_remove(&l->unmap.link);
+		wlr_scene_node_destroy(&l->scene->node);
+		layer_surface->data = NULL;
+		free(l);
+		wlr_layer_surface_v1_destroy(layer_surface);
+		return;
+	}
 	// The scene subsurface tree's map listener enables the surface node.
 	// Register ours afterwards so the node can be found during the hit test.
 	LISTEN(&surface->events.map, &l->map, handle_layer_surface_map);
@@ -566,10 +591,6 @@ void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	// test.
 	LISTEN(&surface->events.commit, &l->surface_commit,
 		   handle_layer_surface_commit);
-	l->popups = surface->data = wlr_scene_tree_create(
-		layer_surface->current.layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP
-			? server.layers[LyrTop]
-			: scene_layer);
 	mango_scene_node_set(&l->scene->node, LayerShell, l);
 	/* Popups live in their own tree, so they carry their own payload. */
 	mango_scene_node_set(&l->popups->node, LayerShell, l);

@@ -2,6 +2,7 @@
 #define __MANAGE_MONITOR_H__ 1
 
 #include "mango/common/types.h"
+#include "mango/common/server.h"
 #include "mango/config/parse.h"
 #include "mango/config/preset.h"
 #include <limits.h>
@@ -32,7 +33,17 @@ struct wsov_state;
 struct Monitor {
 	struct wl_list link;
 	struct wlr_output *wlr_output;
+	struct wlr_scene *scene;
+	struct wlr_scene_tree *content_root;
 	struct wlr_scene_output *scene_output;
+	struct wlr_scene_output *monitor_scene_output;
+	struct wlr_scene_output *drag_scene_output;
+	struct wlr_scene_tree *scene_layers_wrap[NUM_LAYERS];
+	struct wlr_scene_tree *scene_layers[NUM_LAYERS];
+	struct wlr_scene_rect *root_bg;
+	struct wlr_scene_rect *locked_bg;
+	struct wlr_scene_tree *drag_icon;
+	struct wlr_scene_tree *lock_tree;
 	struct wlr_output_state pending;
 	struct wl_listener frame;
 	struct wl_listener destroy;
@@ -130,6 +141,8 @@ bool is_special_active(const Monitor *m);
 uint32_t get_mon_curtag(const Monitor *m);
 bool special_has_clients(const Monitor *m);
 uint32_t get_monitor_active_tagset(const Monitor *m);
+struct wlr_scene_tree *monitor_scene_layer(Monitor *m, uint32_t layer);
+struct wlr_scene_tree *monitor_scene_mount(Monitor *m, uint32_t layer);
 Monitor *monitor_from_direction(enum wlr_direction dir);
 Monitor *monitor_from_cycle(int32_t dir);
 bool is_scroller_layout(Monitor *m);
@@ -137,7 +150,7 @@ bool is_monocle_layout(Monitor *m);
 bool is_centertile_layout(Monitor *m);
 bool is_overcircle_mode(const Monitor *m);
 void special_update_dim(Monitor *m);
-void special_sync_top_layer(bool special_active);
+void special_sync_top_layer(Monitor *m, bool special_active);
 uint32_t get_tag_status(uint32_t tag, Monitor *m);
 uint32_t get_tags_first_tag_num(uint32_t source_tags);
 uint32_t get_tags_first_tag(uint32_t source_tags);
@@ -170,6 +183,8 @@ void monitor_stop_skip_frame_timer(Monitor *m);
 int monitor_skip_frame_timeout_callback(void *data);
 void monitor_check_skip_frame_timeout(Monitor *m);
 void handle_output_frame(struct wl_listener *listener, void *data);
+bool scene_merge_begin(void);
+void scene_merge_end(void);
 void check_vrr_enable(Client *c);
 void handle_renderer_lost(struct wl_listener *listener, void *data);
 void setgaps(int32_t oh, int32_t ov, int32_t ih, int32_t iv);

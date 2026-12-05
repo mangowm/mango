@@ -78,6 +78,7 @@ void switcher_tile_create(struct switcher_tile *tile, Client *c);
 void switcher_layout(void);
 void switcher_apply_highlight(void);
 void switcher_close(void);
+void switcher_monitor_destroyed(Monitor *m);
 void switcher_remove_client(Client *c);
 void switcher_commit_client(Client *tc);
 void switcher_commit(void);

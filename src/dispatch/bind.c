@@ -359,7 +359,7 @@ void client_group_join(Client *need_join_client, Client *need_replace_client) {
 
 	if (need_join_client->mon != need_replace_client->mon) {
 		oldmon = need_join_client->mon;
-		need_join_client->mon = need_replace_client->mon;
+		client_assign_monitor(need_join_client, need_replace_client->mon);
 	}
 
 	if (!client_is_group_member(need_replace_client)) {
@@ -419,7 +419,7 @@ bool client_group_leave(Client *tc) {
 	client_group_detach(tc);
 
 	tc->is_group_focus = false;
-	tc->mon = rc->mon;
+	client_assign_monitor(tc, rc->mon);
 	client_unpark(tc, rc);
 	/* rc stays focused: put tc right behind it in the focus stack. */
 	wl_list_remove(&tc->flink);
@@ -946,7 +946,7 @@ int32_t restore_minimized(const Arg *arg) {
 			? focused->tags
 			: server.selected_monitor->tagset[server.selected_monitor->seltags];
 	c->oldtags = c->tags;
-	c->mon = server.selected_monitor;
+	client_assign_monitor(c, server.selected_monitor);
 
 	c->is_pending_open_animation = true;
 	client_set_floating(c, isfloating_before_scratchpad, true);

@@ -43,6 +43,22 @@
 static struct LastCursor last_cursor;
 static bool wsov_direct_layer_pointer_pressed;
 
+struct drag_icon_scene_node {
+	struct wl_listener destroy;
+	struct wlr_drag_icon *drag_icon;
+	struct wlr_scene_node *node;
+};
+
+static void handle_drag_icon_scene_node_destroy(struct wl_listener *listener,
+												void *data) {
+	struct drag_icon_scene_node *drag_node =
+		wl_container_of(listener, drag_node, destroy);
+	if (drag_node->drag_icon->data == drag_node->node)
+		drag_node->drag_icon->data = NULL;
+	wl_list_remove(&drag_node->destroy.link);
+	free(drag_node);
+}
+
 static bool pointer_wsov_direct_layer_at(double x, double y,
 										 struct wlr_surface **surface,
 										 double *sx, double *sy) {
@@ -179,8 +195,7 @@ pointer_follow_constraint_hint(struct wlr_pointer_constraint_v1 *constraint,
 	pointer_hint_x = lx;
 	pointer_hint_y = ly;
 	wlr_cursor_warp(server.cursor, NULL, lx, ly);
-	mango_seat_pointer_warp(constraint->seat,
-							constraint->current.cursor_hint.x,
+	mango_seat_pointer_warp(constraint->seat, constraint->current.cursor_hint.x,
 							constraint->current.cursor_hint.y);
 }
 
@@ -223,9 +238,9 @@ static Client *pointer_confine_rule_client(void) {
 	}
 
 	if (!c || !c->confine_pointer || !client_surface(c)->mapped || !c->mon ||
-		c->mon->isoverview ||
-		mango_overview_blocks_client_input_on(c->mon) || c->isminimized ||
-		!VISIBLEON(c, c->mon) || !pointer_node_enabled(&c->scene->node)) {
+		c->mon->isoverview || mango_overview_blocks_client_input_on(c->mon) ||
+		c->isminimized || !VISIBLEON(c, c->mon) ||
+		!pointer_node_enabled(&c->scene->node)) {
 		return NULL;
 	}
 	return c;
@@ -334,7 +349,8 @@ static void pointer_sync_active_constraint_at(double x, double y) {
 	/* Resolve the new target before a locked constraint can consume motion. */
 	struct wlr_surface *surface = NULL;
 	node_at_point(x, y, &surface, NULL, NULL, NULL, NULL, NULL);
-	if (!pointer_constraint_activation_allowed(server.active_constraint, surface))
+	if (!pointer_constraint_activation_allowed(server.active_constraint,
+											   surface))
 		pointer_deactivate_active_constraint();
 }
 
@@ -768,9 +784,8 @@ void handle_new_pointer_constraint(struct wl_listener *listener, void *data) {
 	LISTEN(&constraint->surface->events.commit, &pointer_constraint->commit,
 		   handle_pointer_constraint_commit);
 
-	bool pointer_match =
-		pointer_surface_roots_match(
-			constraint->surface, server.seat->pointer_state.focused_surface);
+	bool pointer_match = pointer_surface_roots_match(
+		constraint->surface, server.seat->pointer_state.focused_surface);
 	if (pointer_match &&
 		pointer_constraint_activation_allowed(
 			constraint, server.seat->pointer_state.focused_surface)) {
@@ -869,6 +884,36 @@ void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 	wl_list_remove(&listener->link);
 	free(listener);
+}
+
+void pointer_rehome_drag_icon(Monitor *closing_monitor) {
+	if (!closing_monitor || !server.seat || !server.seat->drag ||
+		!server.seat->drag->icon || !server.seat->drag->icon->data) {
+		return;
+	}
+
+	struct wlr_scene_node *drag_node = server.seat->drag->icon->data;
+	if (drag_node->parent != closing_monitor->drag_icon)
+		return;
+
+	Monitor *fallback = monitor_at_point(server.cursor->x, server.cursor->y);
+	if (!fallback || fallback == closing_monitor) {
+		fallback = NULL;
+		Monitor *m;
+		wl_list_for_each(m, &server.monitors, link) {
+			if (m != closing_monitor && m->wlr_output->enabled &&
+				m->drag_icon) {
+				fallback = m;
+				break;
+			}
+		}
+	}
+	if (!fallback || !fallback->drag_icon)
+		return;
+
+	wlr_scene_node_reparent(drag_node, fallback->drag_icon);
+	wlr_scene_node_set_position(drag_node, (int32_t)round(server.cursor->x),
+								(int32_t)round(server.cursor->y));
 }
 
 void handle_pointer_constraint_destroy(struct wl_listener *listener,
@@ -1397,10 +1442,18 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 		sy = server.cursor->y - (l ? l->scene->node.y : w->geom.y);
 	}
 
-	/* Update drag icon's position */
-	wlr_scene_node_set_position(&server.drag_icon->node,
-								(int32_t)round(server.cursor->x),
-								(int32_t)round(server.cursor->y));
+	/* Drag icons follow the monitor under the cursor. */
+	Monitor *drag_mon = monitor_at_point(server.cursor->x, server.cursor->y);
+	if (!drag_mon)
+		drag_mon = server.selected_monitor;
+	if (drag_mon && server.seat->drag && server.seat->drag->icon &&
+		server.seat->drag->icon->data) {
+		struct wlr_scene_node *drag_node = server.seat->drag->icon->data;
+		if (drag_node->parent != drag_mon->drag_icon)
+			wlr_scene_node_reparent(drag_node, drag_mon->drag_icon);
+		wlr_scene_node_set_position(drag_node, (int32_t)round(server.cursor->x),
+									(int32_t)round(server.cursor->y));
+	}
 
 	if (server.group_bar_drag_pending) {
 		double ddx = server.cursor->x - server.group_bar_drag_x;
@@ -1521,8 +1574,8 @@ void pointer_focus(Client *c, struct wlr_surface *surface, double sx, double sy,
 		!client_is_unmanaged(c) && VISIBLEON(c, c->mon))
 		client_focus(c, 0);
 
-	if (server.active_constraint &&
-		!pointer_constraint_activation_allowed(server.active_constraint, surface))
+	if (server.active_constraint && !pointer_constraint_activation_allowed(
+										server.active_constraint, surface))
 		pointer_deactivate_active_constraint();
 
 	/* If surface is NULL, clear pointer focus */
@@ -1625,8 +1678,21 @@ void handle_start_drag(struct wl_listener *listener, void *data) {
 	if (!drag->icon)
 		return;
 
-	drag->icon->data =
-		&wlr_scene_drag_icon_create(server.drag_icon, drag->icon)->node;
+	Monitor *m = monitor_at_point(server.cursor->x, server.cursor->y);
+	if (!m)
+		m = server.selected_monitor;
+	if (!m)
+		return;
+	struct wlr_scene_tree *tree =
+		wlr_scene_drag_icon_create(m->drag_icon, drag->icon);
+	if (!tree)
+		return;
+	drag->icon->data = &tree->node;
+	struct drag_icon_scene_node *drag_node = ecalloc(1, sizeof(*drag_node));
+	drag_node->drag_icon = drag->icon;
+	drag_node->node = &tree->node;
+	LISTEN(&tree->node.events.destroy, &drag_node->destroy,
+		   handle_drag_icon_scene_node_destroy);
 	LISTEN_STATIC(&drag->icon->events.destroy, handle_drag_icon_destroy);
 }
 
@@ -1717,8 +1783,7 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 		/* An interactive move/resize owns the pointer until its initiating
 		 * button is released. Do not let another button replace CurMove/
 		 * CurResize with CurPressed. */
-		if (server.cursor_mode == CurMove ||
-			server.cursor_mode == CurResize)
+		if (server.cursor_mode == CurMove || server.cursor_mode == CurResize)
 			return true;
 		server.cursor_mode = CurPressed;
 		wsov_layer_hit = pointer_wsov_direct_layer_at(
@@ -1755,8 +1820,8 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 		node_at_point(server.cursor->x, server.cursor->y, &surface, NULL, NULL,
 					  &bar, NULL, NULL);
 		if (toplevel_from_wlr_surface(surface, &c, &l) >= 0) {
-			if (c && c->scene && c->scene->node.enabled &&
-				c->mon && !c->mon->isoverview && VISIBLEON(c, c->mon) &&
+			if (c && c->scene && c->scene->node.enabled && c->mon &&
+				!c->mon->isoverview && VISIBLEON(c, c->mon) &&
 				(!client_is_unmanaged(c) || client_wants_focus(c)))
 				client_focus(c, 1);
 

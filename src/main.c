@@ -266,13 +266,13 @@ void cleanup(void) {
 	wlr_backend_destroy(server.backend);
 	/* Backend teardown destroys outputs and may still focus a client. Keep the
 	 * relay alive until all output destroy callbacks have completed. */
+	if (server.drag_scene) {
+		wlr_scene_node_destroy(&server.drag_scene->tree.node);
+		server.drag_scene = NULL;
+	}
 	mango_im_relay_finish(server.input_method_relay);
 
 	wl_display_destroy(server.display);
-	/* Destroy after the wayland display (when the monitors are already
-	   destroyed) to avoid destroying them with an invalid scene output. */
-	wlr_scene_node_destroy(&server.scene->tree.node);
-
 	mango_text_global_finish();
 }
 
@@ -525,17 +525,13 @@ void setup(void) {
 		wlr_multi_backend_add(server.backend, server.headless_backend);
 	}
 
-	/* Initialize the scene graph used to lay out windows */
-	server.scene = wlr_scene_create();
-	server.root_bg =
-		wlr_scene_rect_create(&server.scene->tree, 0, 0, config.rootcolor);
-	for (i = 0; i < NUM_LAYERS; i++) {
-		server.layers_wrap[i] = wlr_scene_tree_create(&server.scene->tree);
-		server.layers[i] = wlr_scene_tree_create(server.layers_wrap[i]);
-	}
-	server.drag_icon = wlr_scene_tree_create(&server.scene->tree);
-	wlr_scene_node_place_below(&server.drag_icon->node,
-							   &server.layers_wrap[LyrBlock]->node);
+	server.drag_scene = wlr_scene_create();
+	if (!server.drag_scene)
+		die("couldn't create drag scene");
+	server.parked_client_tree = wlr_scene_tree_create(&server.drag_scene->tree);
+	if (!server.parked_client_tree)
+		die("couldn't create parked client tree");
+	wlr_scene_node_set_enabled(&server.parked_client_tree->node, false);
 
 	/* Create a renderer with the default implementation */
 	if (!(server.renderer = fx_renderer_create(server.backend)))
@@ -575,7 +571,8 @@ void setup(void) {
 		free(primaries);
 
 		if (cm) {
-			wlr_scene_set_color_manager_v1(server.scene, cm);
+			server.color_manager = cm;
+			wlr_scene_set_color_manager_v1(server.drag_scene, cm);
 		} else {
 			mango_error(true, WLR_ERROR, "unable to create color manager");
 		}
@@ -596,9 +593,9 @@ void setup(void) {
 	if (wlr_renderer_get_texture_formats(server.renderer,
 										 WLR_BUFFER_CAP_DMABUF)) {
 		wlr_drm_create(server.display, server.renderer);
-		wlr_scene_set_linux_dmabuf_v1(server.scene,
-									  wlr_linux_dmabuf_v1_create_with_renderer(
-										  server.display, 4, server.renderer));
+		server.linux_dmabuf = wlr_linux_dmabuf_v1_create_with_renderer(
+			server.display, 4, server.renderer);
+		wlr_scene_set_linux_dmabuf_v1(server.drag_scene, server.linux_dmabuf);
 	}
 
 	if (config.syncobj_enable &&
@@ -644,8 +641,10 @@ void setup(void) {
 
 	xdg_activation_init();
 
-	wlr_scene_set_gamma_control_manager_v1(
-		server.scene, wlr_gamma_control_manager_v1_create(server.display));
+	server.gamma_control_manager =
+		wlr_gamma_control_manager_v1_create(server.display);
+	wlr_scene_set_gamma_control_manager_v1(server.drag_scene,
+										   server.gamma_control_manager);
 
 	server.power_manager = wlr_output_power_manager_v1_create(server.display);
 	wl_signal_add(&server.power_manager->events.set_mode,
@@ -681,9 +680,6 @@ void setup(void) {
 	wl_list_init(&server.monitors);
 	wl_signal_add(&server.backend->events.new_output,
 				  &server.new_output_listener);
-	server.scene_layout =
-		wlr_scene_attach_output_layout(server.scene, server.output_layout);
-
 	/* Set up our client lists and the xdg-shell. The xdg-shell is a
 	 * Wayland protocol which is used for application windows. For more
 	 * detail on shells, refer to the article:
@@ -692,6 +688,7 @@ void setup(void) {
 	 */
 	wl_list_init(&server.clients);
 	wl_list_init(&server.focus_stack);
+	wl_list_init(&server.unmanaged_clients);
 	wl_list_init(&server.fadeout_clients);
 	wl_list_init(&server.fadeout_layers);
 
@@ -718,11 +715,6 @@ void setup(void) {
 		wlr_session_lock_manager_v1_create(server.display);
 	wl_signal_add(&server.session_lock_manager->events.new_lock,
 				  &server.new_session_lock_listener);
-
-	server.locked_bg = wlr_scene_rect_create(
-		server.layers[LyrBlock], server.scene_geometry.width,
-		server.scene_geometry.height, (float[4]){0.1, 0.1, 0.1, 1.0});
-	wlr_scene_node_set_enabled(&server.locked_bg->node, false);
 
 	/* Use decoration protocols to negotiate server-side decorations */
 	wlr_server_decoration_manager_set_default_mode(
@@ -877,10 +869,11 @@ void setup(void) {
 	wl_signal_add(&server.output_manager->events.test,
 				  &server.output_manager_test_listener);
 
-	wlr_scene_set_blur_data(
-		server.scene, config.blur_params.num_passes, config.blur_params.radius,
-		config.blur_params.noise, config.blur_params.brightness,
-		config.blur_params.contrast, config.blur_params.saturation);
+	wlr_scene_set_blur_data(server.drag_scene, config.blur_params.num_passes,
+							config.blur_params.radius, config.blur_params.noise,
+							config.blur_params.brightness,
+							config.blur_params.contrast,
+							config.blur_params.saturation);
 
 	/* create text_input-, and input_method-protocol relevant globals */
 	server.input_method_manager =

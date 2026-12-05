@@ -37,8 +37,6 @@
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 
 typedef struct SessionLock {
-	struct wlr_scene_tree *scene;
-
 	struct wlr_session_lock_v1 *lock;
 	struct wl_listener new_surface;
 	struct wl_listener unlock;
@@ -265,6 +263,7 @@ void node_at_point(double x, double y, struct wlr_surface **psurface,
 	MangoBarDecoration *mangobar = NULL;
 	int32_t layer;
 	Client *ovc = NULL;
+	Monitor *hitmon = monitor_at_point(x, y);
 
 	if (psurface)
 		*psurface = NULL;
@@ -274,6 +273,8 @@ void node_at_point(double x, double y, struct wlr_surface **psurface,
 		*pl = NULL;
 	if (bar)
 		*bar = NULL;
+	if (!hitmon)
+		return;
 
 	for (layer = NUM_LAYERS - 1; layer >= 0; layer--) {
 		if (layer == LyrFadeOut)
@@ -281,14 +282,14 @@ void node_at_point(double x, double y, struct wlr_surface **psurface,
 
 		/* Only layers_wrap carries the real layer stacking order;
 		 * layers[] are the content nodes that get inserted dynamically. */
-		node =
-			mango_scene_node_at(&server.layers_wrap[layer]->node, x, y, nx, ny);
+		node = mango_scene_node_at(&hitmon->scene_layers_wrap[layer]->node, x,
+								   y, nx, ny);
 		if (!node)
 			continue;
 
 		MangoSceneNode *data = mango_scene_node_find(node);
 
-		Monitor *cm = monitor_at_point(x, y);
+		Monitor *cm = hitmon;
 		if (cm && cm->special_dim_rect && cm->special_dim_rect->node.enabled &&
 			node == &cm->special_dim_rect->node) {
 			c = NULL;
@@ -470,7 +471,7 @@ void handle_session_lock_new_surface(struct wl_listener *listener, void *data) {
 	struct wlr_session_lock_surface_v1 *lock_surface = data;
 	Monitor *m = lock_surface->output->data;
 	struct wlr_scene_tree *scene_tree = lock_surface->surface->data =
-		wlr_scene_subsurface_tree_create(lock->scene, lock_surface->surface);
+		wlr_scene_subsurface_tree_create(m->lock_tree, lock_surface->surface);
 	m->lock_surface = lock_surface;
 
 	wlr_scene_node_set_position(&scene_tree->node, m->m.x, m->m.y);
@@ -498,15 +499,20 @@ void session_lock_cleanup(SessionLock *lock, int32_t unlock) {
 	mango_seat_keyboard_notify_clear_focus(server.seat);
 	server.session_locked = !unlock;
 
-	if (unlock && server.locked_bg->node.enabled) {
-		wlr_scene_node_set_enabled(&server.locked_bg->node, false);
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (unlock && m->locked_bg->node.enabled)
+			wlr_scene_node_set_enabled(&m->locked_bg->node, false);
+		if (m->lock_tree) {
+			wlr_scene_node_destroy(&m->lock_tree->node);
+			m->lock_tree = NULL;
+		}
 	}
 
 	wl_list_remove(&lock->new_surface.link);
 	wl_list_remove(&lock->unlock.link);
 	wl_list_remove(&lock->destroy.link);
 
-	wlr_scene_node_destroy(&lock->scene->node);
 	server.current_lock = NULL;
 	free(lock);
 
@@ -568,7 +574,9 @@ void handle_new_session_lock(struct wl_listener *listener, void *data) {
 	struct wlr_session_lock_v1 *session_lock = data;
 	SessionLock *lock;
 	if (!config.allow_lock_transparent) {
-		wlr_scene_node_set_enabled(&server.locked_bg->node, true);
+		Monitor *m;
+		wl_list_for_each(m, &server.monitors, link)
+			wlr_scene_node_set_enabled(&m->locked_bg->node, true);
 	}
 	if (server.current_lock) {
 		wlr_session_lock_v1_destroy(session_lock);
@@ -577,7 +585,10 @@ void handle_new_session_lock(struct wl_listener *listener, void *data) {
 	lock = session_lock->data = ecalloc(1, sizeof(*lock));
 	client_focus(NULL, 0);
 
-	lock->scene = wlr_scene_tree_create(server.layers[LyrBlock]);
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		m->lock_tree = wlr_scene_tree_create(m->scene_layers[LyrBlock]);
+	}
 	server.current_lock = lock->lock = session_lock;
 	server.session_locked = 1;
 

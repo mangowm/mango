@@ -533,7 +533,7 @@ void init_fadeout_layers(LayerSurface *l) {
 	struct wlr_scene_tree *fadeout_parent =
 		workspace_overview_layer_fadeout_parent(l);
 	if (!fadeout_parent)
-		fadeout_parent = server.layers[LyrFadeOut];
+		fadeout_parent = l->mon ? l->mon->scene_layers[LyrFadeOut] : NULL;
 
 	wlr_scene_node_set_enabled(&l->scene->node, true);
 	fadeout_layer->scene =

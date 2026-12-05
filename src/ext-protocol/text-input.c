@@ -139,6 +139,61 @@ void update_text_inputs_focused_surface(
 		}
 	}
 }
+
+static void handle_input_method_popup_tree_destroy(struct wl_listener *listener,
+												   void *data) {
+	struct mango_input_method_popup *popup =
+		wl_container_of(listener, popup, tree_destroy);
+	wl_list_remove(&popup->tree_destroy.link);
+	popup->tree = NULL;
+	popup->scene_surface = NULL;
+}
+
+static bool
+input_method_popup_ensure_tree(struct mango_input_method_popup *popup,
+							   Monitor *m) {
+	if (!popup || !popup->popup_surface || !m)
+		return false;
+
+	struct wlr_scene_tree *parent = monitor_scene_layer(m, LyrIMPopup);
+	if (!parent)
+		return false;
+
+	if (popup->tree) {
+		if (popup->tree->node.parent != parent)
+			wlr_scene_node_reparent(&popup->tree->node, parent);
+		return true;
+	}
+
+	struct wlr_scene_tree *tree = wlr_scene_tree_create(parent);
+	if (!tree)
+		return false;
+	struct wlr_scene_tree *scene_surface =
+		wlr_scene_subsurface_tree_create(tree, popup->popup_surface->surface);
+	if (!scene_surface) {
+		wlr_scene_node_destroy(&tree->node);
+		return false;
+	}
+
+	popup->tree = tree;
+	popup->scene_surface = scene_surface;
+	popup->type = XdgImPopup;
+	mango_scene_node_set(&popup->scene_surface->node, XdgImPopup, popup);
+	LISTEN(&popup->tree->node.events.destroy, &popup->tree_destroy,
+		   handle_input_method_popup_tree_destroy);
+	return true;
+}
+
+static void
+input_method_popup_destroy_tree(struct mango_input_method_popup *popup) {
+	if (!popup->tree)
+		return;
+	wl_list_remove(&popup->tree_destroy.link);
+	wlr_scene_node_destroy(&popup->tree->node);
+	popup->tree = NULL;
+	popup->scene_surface = NULL;
+}
+
 void update_popup_position(struct mango_input_method_popup *popup) {
 	struct mango_input_method_relay *relay = popup->relay;
 	struct text_input *text_input = relay->active_text_input;
@@ -203,8 +258,10 @@ void update_popup_position(struct mango_input_method_popup *popup) {
 	wlr_xdg_positioner_rules_unconstrain_box(&pointer_rules, &output_box,
 											 &popup_box);
 
+	if (!input_method_popup_ensure_tree(popup, output))
+		return;
 	wlr_scene_node_set_position(&popup->tree->node, popup_box.x, popup_box.y);
-	wlr_scene_node_raise_to_top(&relay->popup_tree->node);
+	wlr_scene_node_raise_to_top(&popup->tree->node);
 
 	wlr_input_popup_surface_v2_send_text_input_rectangle(
 		popup->popup_surface, &(struct wlr_box){
@@ -298,7 +355,7 @@ void handle_input_method_destroy(struct wl_listener *listener, void *data) {
 void handle_popup_surface_destroy(struct wl_listener *listener, void *data) {
 	struct mango_input_method_popup *popup =
 		wl_container_of(listener, popup, destroy);
-	wlr_scene_node_destroy(&popup->tree->node);
+	input_method_popup_destroy_tree(popup);
 	wl_list_remove(&popup->destroy.link);
 	wl_list_remove(&popup->commit.link);
 	wl_list_remove(&popup->link);
@@ -327,15 +384,9 @@ void handle_input_method_new_popup_surface(struct wl_listener *listener,
 	wl_signal_add(&popup->popup_surface->surface->events.commit,
 				  &popup->commit);
 
-	popup->tree = wlr_scene_tree_create(server.layers[LyrIMPopup]);
-	popup->scene_surface = wlr_scene_subsurface_tree_create(
-		popup->tree, popup->popup_surface->surface);
-
-	popup->type = XdgImPopup;
-	mango_scene_node_set(&popup->scene_surface->node, XdgImPopup, popup);
-
 	wl_list_insert(&relay->popups, &popup->link);
 
+	input_method_popup_ensure_tree(popup, server.selected_monitor);
 	update_popup_position(popup);
 }
 void handle_new_input_method(struct wl_listener *listener, void *data) {
@@ -477,7 +528,6 @@ struct mango_input_method_relay *mango_im_relay_create() {
 		ecalloc(1, sizeof(struct mango_input_method_relay));
 	wl_list_init(&relay->text_inputs);
 	wl_list_init(&relay->popups);
-	relay->popup_tree = wlr_scene_tree_create(&server.scene->tree);
 
 	relay->new_text_input.notify = handle_new_text_input;
 	wl_signal_add(&server.text_input_manager->events.new_text_input,

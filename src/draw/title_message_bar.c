@@ -18,7 +18,7 @@ static void title_message_bar_init(Monitor *m) {
 		return;
 
 	m->title_message_bar = mango_bar_decoration_create(
-		m, TitleMessageBar, false, server.layers[LyrSpecialOverlay],
+		m, TitleMessageBar, false, m->scene_layers[LyrSpecialOverlay],
 		config.title_message_bardata, 0, 0);
 	if (!m->title_message_bar)
 		return;

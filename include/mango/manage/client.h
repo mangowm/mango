@@ -70,6 +70,10 @@ struct Client {
 		overview_backup_geom, current,
 		drag_begin_geom; /* layout-relative, includes border */
 	Monitor *mon;
+	/* Stable subtree for this client. Monitor/layer changes only move this
+	 * node; scene, surface, decorations and popups stay attached below it. */
+	struct wlr_scene_tree *scene_mount;
+	Monitor *scene_mon;
 	struct wlr_scene_tree *scene;
 	struct wlr_scene_rect *border; /* top, bottom, left, right */
 	struct wlr_scene_rect *droparea;
@@ -89,6 +93,7 @@ struct Client {
 	MangoDimNode *dim_node;
 	struct wl_list link;
 	struct wl_list flink;
+	struct wl_list unmanaged_link;
 	struct wl_list fadeout_link;
 	union {
 		struct wlr_xdg_surface *xdg;
@@ -420,6 +425,11 @@ void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus);
 bool client_set_monitor_adapted(Client *c, Monitor *m, uint32_t newtags,
 								bool focus);
 void client_change_mon(Client *c, Monitor *m);
+struct wlr_scene_tree *client_scene_mount_parent(Client *c, uint32_t layer);
+void client_assign_monitor(Client *c, Monitor *m);
+void client_rehome_unmanaged_clients(Monitor *from, Monitor *to);
+void client_scene_mount_reparent(Client *c, Monitor *oldmon, Monitor *newmon,
+								 uint32_t layer);
 void view_insert_shift_tags(Monitor *m, uint32_t target);
 void client_set_floating(Client *c, int32_t floating, bool want_animation);
 void client_set_fullscreen(Client *c, int32_t fullscreen, bool rearrange);
