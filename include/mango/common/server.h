@@ -47,6 +47,9 @@ struct MangoServer {
 	struct wlr_backend *backend;
 	struct wlr_backend *headless_backend;
 	const char *pending_headless_output_name;
+	/* Temporary scene used while a drag card must span monitors. */
+	struct wlr_scene *drag_scene;
+	bool scene_merged;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_compositor *compositor;

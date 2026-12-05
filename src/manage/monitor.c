@@ -20,6 +20,7 @@
 #include "mango/layout/scroll.h"
 #include "mango/layout/tag_ratio.h"
 #include "mango/manage/client.h"
+#include "mango/manage/drag_drop.h"
 #include "mango/manage/layer.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/tab.h"
@@ -89,16 +90,20 @@ static bool monitor_scene_init(Monitor *m) {
 		config.blur_params.noise, config.blur_params.brightness,
 		config.blur_params.contrast, config.blur_params.saturation);
 
+	m->content_root = wlr_scene_tree_create(&m->scene->tree);
+	if (!m->content_root)
+		return false;
 	m->root_bg =
-		wlr_scene_rect_create(&m->scene->tree, 0, 0, config.rootcolor);
+		wlr_scene_rect_create(m->content_root, 0, 0, config.rootcolor);
 	for (uint32_t i = 0; i < NUM_LAYERS; i++) {
-		m->scene_layers_wrap[i] = wlr_scene_tree_create(&m->scene->tree);
+		m->scene_layers_wrap[i] =
+			wlr_scene_tree_create(m->content_root);
 		m->scene_layers[i] = wlr_scene_tree_create(m->scene_layers_wrap[i]);
 		if (!m->scene_layers_wrap[i] || !m->scene_layers[i])
 			return false;
 	}
 
-	m->drag_icon = wlr_scene_tree_create(&m->scene->tree);
+	m->drag_icon = wlr_scene_tree_create(m->content_root);
 	if (!m->drag_icon)
 		return false;
 	wlr_scene_node_place_below(&m->drag_icon->node,
@@ -111,22 +116,74 @@ static bool monitor_scene_init(Monitor *m) {
 		return false;
 	wlr_scene_node_set_enabled(&m->locked_bg->node, false);
 
-	m->scene_output = wlr_scene_output_create(m->scene, m->wlr_output);
-	return m->scene_output != NULL;
+	m->monitor_scene_output =
+		wlr_scene_output_create(m->scene, m->wlr_output);
+	m->drag_scene_output =
+		server.drag_scene
+			? wlr_scene_output_create(server.drag_scene, m->wlr_output)
+			: NULL;
+	m->scene_output =
+		server.scene_merged ? m->drag_scene_output : m->monitor_scene_output;
+	return m->monitor_scene_output && m->drag_scene_output;
 }
 
 static void monitor_scene_finish(Monitor *m) {
 	if (!m)
 		return;
-	if (m->scene_output) {
-		wlr_scene_output_destroy(m->scene_output);
-		m->scene_output = NULL;
+	if (m->monitor_scene_output) {
+		wlr_scene_output_destroy(m->monitor_scene_output);
+		m->monitor_scene_output = NULL;
 	}
+	if (m->drag_scene_output) {
+		wlr_scene_output_destroy(m->drag_scene_output);
+		m->drag_scene_output = NULL;
+	}
+	m->scene_output = NULL;
 	if (m->scene) {
 		wlr_scene_node_destroy(&m->scene->tree.node);
 		m->scene = NULL;
 	}
 	m->lock_tree = NULL;
+}
+
+bool scene_merge_begin(void) {
+	if (server.scene_merged)
+		return true;
+	if (!server.drag_scene)
+		return false;
+
+	bool frame_scheduling = server.allow_frame_scheduling;
+	server.allow_frame_scheduling = false;
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		wlr_scene_node_reparent(&m->content_root->node,
+								&server.drag_scene->tree);
+		m->scene_output = m->drag_scene_output;
+	}
+	server.scene_merged = true;
+	server.allow_frame_scheduling = frame_scheduling;
+	mango_error(true, WLR_DEBUG, "Scene merged for drag card");
+	if (frame_scheduling)
+		request_fresh_all_monitors();
+	return true;
+}
+
+void scene_merge_end(void) {
+	if (!server.scene_merged)
+		return;
+
+	bool frame_scheduling = server.allow_frame_scheduling;
+	server.allow_frame_scheduling = false;
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		wlr_scene_node_reparent(&m->content_root->node, &m->scene->tree);
+		m->scene_output = m->monitor_scene_output;
+	}
+	server.scene_merged = false;
+	server.allow_frame_scheduling = frame_scheduling;
+	mango_error(true, WLR_DEBUG, "Scene split after drag card");
+	if (frame_scheduling)
+		request_fresh_all_monitors();
 }
 
 // true if m still has a live (not minimized/destroyed) special window
@@ -911,7 +968,11 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	// Gets the position and effective resolution from the layout, replacing the
 	// INT32_MAX "auto placement" sentinel before the nodes below are created.
 	wlr_output_layout_get_box(server.output_layout, wlr_output, &m->m);
-	wlr_scene_output_set_position(m->scene_output, m->m.x, m->m.y);
+	wlr_scene_output_set_position(m->monitor_scene_output, m->m.x, m->m.y);
+	wlr_scene_output_set_position(m->drag_scene_output, m->m.x, m->m.y);
+	if (server.scene_merged)
+		wlr_scene_node_reparent(&m->content_root->node,
+								&server.drag_scene->tree);
 	wlr_scene_node_set_position(&m->root_bg->node, m->m.x, m->m.y);
 	wlr_scene_rect_set_size(m->root_bg, m->m.width, m->m.height);
 	wlr_scene_node_set_position(&m->locked_bg->node, m->m.x, m->m.y);
@@ -999,8 +1060,14 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	/* Disconnect the output from the scene before restoring visibility for
 	 * workspace overview. Otherwise, revealing clients can send enter events
 	 * to an output that is already being destroyed. */
-	wlr_scene_output_destroy(m->scene_output);
-	m->scene_output = NULL;
+	if (server.scene_merged) {
+		if (server.grab_client)
+			client_drag_card_cancel(server.grab_client);
+		scene_merge_end();
+	}
+	wlr_scene_output_destroy(m->monitor_scene_output);
+	wlr_scene_output_destroy(m->drag_scene_output);
+	m->monitor_scene_output = m->drag_scene_output = m->scene_output = NULL;
 
 	workspace_overview_monitor_destroy(m);
 
@@ -1275,7 +1342,8 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
 		 must put it under the floating window position adjustment,
 		 Otherwise, incorrect floating window calculations will occur here.
 		  */
-		wlr_scene_output_set_position(m->scene_output, m->m.x, m->m.y);
+		wlr_scene_output_set_position(m->monitor_scene_output, m->m.x, m->m.y);
+		wlr_scene_output_set_position(m->drag_scene_output, m->m.x, m->m.y);
 
 		if (config.blur && m->blur) {
 			wlr_scene_node_set_position(&m->blur->node, m->m.x, m->m.y);

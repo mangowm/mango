@@ -206,6 +206,13 @@ void reset_option(void) {
 }
 
 void reset_blur_params(void) {
+	if (server.drag_scene) {
+		wlr_scene_set_blur_data(
+			server.drag_scene, config.blur_params.num_passes,
+			config.blur_params.radius, config.blur_params.noise,
+			config.blur_params.brightness, config.blur_params.contrast,
+			config.blur_params.saturation);
+	}
 	if (config.blur) {
 		Monitor *m = NULL;
 		wl_list_for_each(m, &server.monitors, link) {

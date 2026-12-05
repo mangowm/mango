@@ -275,10 +275,10 @@ void client_drag_card_layout(Client *c) {
 
 	struct wlr_box window_box = {0, 0, card.width, card.height};
 	struct wlr_box visible_clip = {
-		.x = c->mon->m.x - card.x,
-		.y = c->mon->m.y - card.y,
-		.width = c->mon->m.width,
-		.height = c->mon->m.height,
+		.x = server.scene_geometry.x - card.x,
+		.y = server.scene_geometry.y - card.y,
+		.width = server.scene_geometry.width,
+		.height = server.scene_geometry.height,
 	};
 	wsov_live_effects_update(c->drag_card_effects, &window_box, &visible_clip,
 							 effect_scale);
@@ -352,14 +352,19 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 		!c->mon->scene_layers[LyrOverlay]) {
 		return false;
 	}
+	if (!scene_merge_begin())
+		return false;
 
 	struct wlr_scene_tree *tree =
-		wlr_scene_tree_create(c->mon->scene_layers[LyrOverlay]);
-	if (!tree)
+		wlr_scene_tree_create(&server.drag_scene->tree);
+	if (!tree) {
+		scene_merge_end();
 		return false;
+	}
 	MangoSceneNode *node_data = mango_scene_node_set(&tree->node, c->type, c);
 	if (!node_data) {
 		wlr_scene_node_destroy(&tree->node);
+		scene_merge_end();
 		return false;
 	}
 	/* The pointer grab owns input; the visual card must not shadow drop targets. */
@@ -375,6 +380,7 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 								 client_drag_card_surface_add, c);
 	if (wl_list_empty(&c->drag_card_surfaces)) {
 		client_drag_card_destroy_nodes(c);
+		scene_merge_end();
 		return false;
 	}
 
@@ -382,6 +388,7 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 		wlr_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
 	if (!c->drag_card_shield) {
 		client_drag_card_destroy_nodes(c);
+		scene_merge_end();
 		return false;
 	}
 	wlr_scene_node_set_enabled(&c->drag_card_shield->node, false);
@@ -422,6 +429,7 @@ bool client_drag_card_finish(Client *c) {
 								final_geometry.y);
 	client_update_visibility(c);
 	client_set_finish_geometry(c);
+	scene_merge_end();
 	request_fresh_all_monitors();
 	return true;
 }
@@ -433,6 +441,7 @@ void client_drag_card_cancel(Client *c) {
 	client_drag_card_destroy_nodes(c);
 	if (c->scene)
 		client_update_visibility(c);
+	scene_merge_end();
 	request_fresh_all_monitors();
 }
 
@@ -516,10 +525,9 @@ void client_drag_motion(Client *c, double x, double y, bool wsov_drop_target) {
 			closest = target;
 	}
 
-	if (wsov_drop_target ||
-		(c->drag_card_tree && c->mon &&
-		 c->drag_card_tree->node.parent ==
-			 c->mon->scene_layers[LyrSpecialOverlay]))
+	Monitor *drag_monitor = monitor_at_point(x, y);
+	bool over_wsov = workspace_overview_is_active_on(drag_monitor);
+	if (wsov_drop_target || over_wsov)
 		workspace_overview_handle_normal_drag_motion(x, y);
 
 	if (!wsov_drop_target && closest && server.drop_client &&

@@ -266,6 +266,10 @@ void cleanup(void) {
 	wlr_backend_destroy(server.backend);
 	/* Backend teardown destroys outputs and may still focus a client. Keep the
 	 * relay alive until all output destroy callbacks have completed. */
+	if (server.drag_scene) {
+		wlr_scene_node_destroy(&server.drag_scene->tree.node);
+		server.drag_scene = NULL;
+	}
 	mango_im_relay_finish(server.input_method_relay);
 
 	wl_display_destroy(server.display);
@@ -521,6 +525,10 @@ void setup(void) {
 		wlr_multi_backend_add(server.backend, server.headless_backend);
 	}
 
+	server.drag_scene = wlr_scene_create();
+	if (!server.drag_scene)
+		die("couldn't create drag scene");
+
 	/* Create a renderer with the default implementation */
 	if (!(server.renderer = fx_renderer_create(server.backend)))
 		die("couldn't create renderer");
@@ -560,6 +568,7 @@ void setup(void) {
 
 		if (cm) {
 			server.color_manager = cm;
+			wlr_scene_set_color_manager_v1(server.drag_scene, cm);
 		} else {
 			mango_error(true, WLR_ERROR, "unable to create color manager");
 		}
@@ -583,6 +592,8 @@ void setup(void) {
 		server.linux_dmabuf =
 			wlr_linux_dmabuf_v1_create_with_renderer(server.display, 4,
 													 server.renderer);
+		wlr_scene_set_linux_dmabuf_v1(server.drag_scene,
+									  server.linux_dmabuf);
 	}
 
 	if (config.syncobj_enable &&
@@ -630,6 +641,8 @@ void setup(void) {
 
 	server.gamma_control_manager =
 		wlr_gamma_control_manager_v1_create(server.display);
+	wlr_scene_set_gamma_control_manager_v1(server.drag_scene,
+										   server.gamma_control_manager);
 
 	server.power_manager = wlr_output_power_manager_v1_create(server.display);
 	wl_signal_add(&server.power_manager->events.set_mode,
@@ -852,6 +865,12 @@ void setup(void) {
 				  &server.output_manager_apply_listener);
 	wl_signal_add(&server.output_manager->events.test,
 				  &server.output_manager_test_listener);
+
+	wlr_scene_set_blur_data(
+		server.drag_scene, config.blur_params.num_passes,
+		config.blur_params.radius, config.blur_params.noise,
+		config.blur_params.brightness, config.blur_params.contrast,
+		config.blur_params.saturation);
 
 	/* create text_input-, and input_method-protocol relevant globals */
 	server.input_method_manager =

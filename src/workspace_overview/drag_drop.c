@@ -168,6 +168,7 @@ void wsov_destroy_drag_live(void) {
 	wsov.drag_height = 0;
 	wsov.drag_preview_x = 0;
 	wsov.drag_preview_y = 0;
+	wsov.drag_preview_global = false;
 }
 
 static bool wsov_item_accepts_drop(const struct wsov_item *item) {
@@ -305,10 +306,17 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 		y = cursor_y_local - wsov.drag_grab_y;
 	}
 
-	struct wlr_scene_tree *tree = wlr_scene_tree_create(wsov.root);
-	if (!tree)
+	if (!scene_merge_begin())
 		return false;
+	struct wlr_scene_tree *tree =
+		wlr_scene_tree_create(&server.drag_scene->tree);
+	if (!tree) {
+		scene_merge_end();
+		return false;
+	}
 	wsov.drag_tree = tree;
+	wsov.drag_preview_global = false;
+	wlr_scene_node_set_position(&tree->node, wsov.mon->m.x, wsov.mon->m.y);
 	wlr_scene_node_reparent(&live->tree->node, tree);
 	wlr_scene_node_set_position(&live->tree->node, 0, 0);
 	wlr_scene_node_set_enabled(&live->tree->node, true);
@@ -353,12 +361,9 @@ bool wsov_position_drag(double x, double y) {
 		target = NULL;
 
 	Monitor *position_monitor = target ? target->mon : wsov.mon;
-	struct wlr_scene_tree *root = target ? target->root : wsov.root;
-	struct wsov_state *previous_target =
-		wsov_state_for_root(wsov.drag_tree->node.parent);
-	if (wsov.drag_tree->node.parent != root)
-		wlr_scene_node_reparent(&wsov.drag_tree->node, root);
-	wlr_scene_node_set_position(&wsov.drag_tree->node, 0, 0);
+	wsov.drag_preview_global = false;
+	wlr_scene_node_set_position(&wsov.drag_tree->node, position_monitor->m.x,
+								position_monitor->m.y);
 
 	wsov.drag_preview_x =
 		(int)lround(x - position_monitor->m.x) - wsov.drag_grab_x;
@@ -383,20 +388,16 @@ bool wsov_position_drag(double x, double y) {
 		wlr_scene_node_raise_to_top(&source->drag_tree->node);
 		wlr_output_schedule_frame(target->mon->wlr_output);
 		return true;
-	} else if (previous_target && previous_target != wsov_current) {
-		struct wsov_state *source = wsov_current;
-		wsov_current = previous_target;
+	} else {
 		wsov_hide_drop_indicator();
-		wsov_current = source;
 	}
 	return false;
 }
 
 bool wsov_position_drag_on_scene(double x, double y) {
-	struct wlr_scene_tree *root =
-		wsov.mon ? wsov.mon->scene_layers[LyrSpecialOverlay] : NULL;
-	if (!wsov.drag_tree || !root)
+	if (!wsov.drag_tree)
 		return false;
+	wsov.drag_preview_global = true;
 
 	Monitor *m;
 	wl_list_for_each(m, &server.monitors, link) {
@@ -409,8 +410,6 @@ bool wsov_position_drag_on_scene(double x, double y) {
 		wsov_current = current;
 	}
 
-	if (wsov.drag_tree->node.parent != root)
-		wlr_scene_node_reparent(&wsov.drag_tree->node, root);
 	wlr_scene_node_set_position(&wsov.drag_tree->node, 0, 0);
 	wsov.drag_preview_x = (int)lround(x) - wsov.drag_grab_x;
 	wsov.drag_preview_y = (int)lround(y) - wsov.drag_grab_y;
@@ -434,6 +433,7 @@ void wsov_cancel_drag(void) {
 	wsov_hide_drop_indicator();
 	wsov_restore_drag_floating();
 	wsov_destroy_drag_live();
+	scene_merge_end();
 	if (restore_layout && wsov.mon)
 		arrange(wsov.mon, false, false);
 	wsov.pressed = false;
@@ -715,6 +715,7 @@ static bool wsov_finish_drop_on_normal(double x, double y) {
 	c->drag_tile_float_backup_geom = c->float_geom;
 	wsov_clear_drag_tracking(source);
 	if (!pointer_begin_move_resize(c, CurMove, x, y, 0)) {
+		scene_merge_end();
 		c->drag_to_tile = was_drag_to_tile;
 		c->isfloating = was_floating;
 		arrange(source->mon, false, false);
@@ -829,16 +830,7 @@ void workspace_overview_handle_normal_drag_motion(double x, double y) {
 	Monitor *drop_monitor = monitor_at_point(x, y);
 	bool over_wsov = workspace_overview_is_active_on(drop_monitor);
 	if (c->drag_card_tree) {
-		Monitor *target = over_wsov ? drop_monitor : c->mon;
-		struct wlr_scene_tree *root = target
-										 ? target->scene_layers[over_wsov
-																	 ? LyrSpecialOverlay
-																	 : LyrOverlay]
-										 : NULL;
-		if (root && c->drag_card_tree->node.parent != root)
-			wlr_scene_node_reparent(&c->drag_card_tree->node, root);
-		if (over_wsov)
-			wlr_scene_node_raise_to_top(&c->drag_card_tree->node);
+		wlr_scene_node_raise_to_top(&c->drag_card_tree->node);
 	}
 	Monitor *m;
 	wl_list_for_each(m, &server.monitors, link) {
@@ -1092,8 +1084,9 @@ static bool wsov_transfer_drag_to_monitor(struct wsov_state *source,
 	target->drag_was_fullscreen = was_fullscreen;
 	target->drag_was_maximizescreen = was_maximizescreen;
 	if (target->drag_tree) {
-		wlr_scene_node_reparent(&target->drag_tree->node, target->root);
-		wlr_scene_node_set_position(&target->drag_tree->node, 0, 0);
+		target->drag_preview_global = false;
+		wlr_scene_node_set_position(&target->drag_tree->node,
+									target->mon->m.x, target->mon->m.y);
 		wlr_scene_node_raise_to_top(&target->drag_tree->node);
 	}
 
@@ -1195,6 +1188,7 @@ void wsov_finish_drop(double x, double y) {
 	client_focus(c, 1);
 	arrange(wsov.mon, false, false);
 	wsov_destroy_drag_live();
+	scene_merge_end();
 
 	wsov_hide_drop_indicator();
 	wsov.pressed = false;
