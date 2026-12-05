@@ -602,6 +602,63 @@ struct wsov_live_clip_data {
 	struct wlr_box clip;
 };
 
+static bool wsov_live_box_inside_monitor(int x, int y, int width, int height) {
+	return wsov.mon && x >= 0 && y >= 0 && width > 0 && height > 0 &&
+		   x + width <= wsov.mon->m.width &&
+		   y + height <= wsov.mon->m.height;
+}
+
+static void wsov_update_live_buffer(struct wlr_scene_buffer *buffer, int x,
+									int y, int width, int height,
+									const struct wlr_fbox *src) {
+	/*
+	 * Choose an update order that keeps the live buffer inside the monitor at
+	 * every step. Cell overflow remains allowed; this only prevents transient
+	 * geometry from crossing into a neighboring output.
+	 */
+	int old_width = buffer->dst_width;
+	int old_height = buffer->dst_height;
+	if (old_width <= 0 || old_height <= 0) {
+		old_width = buffer->buffer->width;
+		old_height = buffer->buffer->height;
+		if (buffer->transform == WL_OUTPUT_TRANSFORM_90 ||
+			buffer->transform == WL_OUTPUT_TRANSFORM_270 ||
+			buffer->transform == WL_OUTPUT_TRANSFORM_FLIPPED_90 ||
+			buffer->transform == WL_OUTPUT_TRANSFORM_FLIPPED_270) {
+			int tmp = old_width;
+			old_width = old_height;
+			old_height = tmp;
+		}
+	}
+
+	bool move_first =
+		wsov_live_box_inside_monitor(x, y, old_width, old_height);
+	bool resize_first =
+		wsov_live_box_inside_monitor(buffer->node.x, buffer->node.y, width,
+									 height);
+
+	if (!buffer->node.enabled) {
+		wlr_scene_node_set_position(&buffer->node, x, y);
+		wlr_scene_buffer_set_dest_size(buffer, width, height);
+		wlr_scene_buffer_set_source_box(buffer, src);
+		wlr_scene_node_set_enabled(&buffer->node, true);
+	} else if (move_first) {
+		wlr_scene_node_set_position(&buffer->node, x, y);
+		wlr_scene_buffer_set_dest_size(buffer, width, height);
+		wlr_scene_buffer_set_source_box(buffer, src);
+	} else if (resize_first) {
+		wlr_scene_buffer_set_dest_size(buffer, width, height);
+		wlr_scene_node_set_position(&buffer->node, x, y);
+		wlr_scene_buffer_set_source_box(buffer, src);
+	} else {
+		wlr_scene_node_set_enabled(&buffer->node, false);
+		wlr_scene_node_set_position(&buffer->node, x, y);
+		wlr_scene_buffer_set_dest_size(buffer, width, height);
+		wlr_scene_buffer_set_source_box(buffer, src);
+		wlr_scene_node_set_enabled(&buffer->node, true);
+	}
+}
+
 static void wsov_clip_live_card_buffer(struct wlr_scene_buffer *buffer, int sx,
 									   int sy, void *data) {
 	struct wsov_live_clip_data *clip = data;
@@ -673,12 +730,9 @@ static void wsov_clip_live_card_buffer(struct wlr_scene_buffer *buffer, int sx,
 		return;
 	}
 
-	wlr_scene_node_set_enabled(&buffer->node, true);
-	wlr_scene_node_set_position(&buffer->node,
-								buffer->node.x + visible.x - box.x,
-								buffer->node.y + visible.y - box.y);
-	wlr_scene_buffer_set_dest_size(buffer, visible.width, visible.height);
-	wlr_scene_buffer_set_source_box(buffer, &src);
+	wsov_update_live_buffer(buffer, buffer->node.x + visible.x - box.x,
+							buffer->node.y + visible.y - box.y, visible.width,
+							visible.height, &src);
 }
 
 /*
@@ -885,10 +939,17 @@ static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 		return;
 	}
 
-	wlr_scene_node_set_enabled(&buffer->node, true);
-	wlr_scene_node_set_position(&buffer->node, visible.x, visible.y);
-	wlr_scene_buffer_set_dest_size(buffer, visible.width, visible.height);
-	wlr_scene_buffer_set_source_box(buffer, &src);
+	/*
+	 * wlroots resets a scene surface's destination size to the committed
+	 * surface size. Keep a safe clip on the surface so a client commit cannot
+	 * expand a live preview past the monitor before the next layout frame.
+	 */
+	entry->scene_surface->WLR_PRIVATE.clip = (struct wlr_box){
+		.width = MANGO_MIN(visible.width, entry->surface->current.width),
+		.height = MANGO_MIN(visible.height, entry->surface->current.height),
+	};
+	wsov_update_live_buffer(buffer, visible.x, visible.y, visible.width,
+							visible.height, &src);
 }
 
 void wsov_layout_live_projection_impl(void) {
