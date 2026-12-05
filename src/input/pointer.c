@@ -1397,10 +1397,19 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 		sy = server.cursor->y - (l ? l->scene->node.y : w->geom.y);
 	}
 
-	/* Update drag icon's position */
-	wlr_scene_node_set_position(&server.drag_icon->node,
-								(int32_t)round(server.cursor->x),
-								(int32_t)round(server.cursor->y));
+	/* Drag icons follow the monitor under the cursor. */
+	Monitor *drag_mon = monitor_at_point(server.cursor->x, server.cursor->y);
+	if (!drag_mon)
+		drag_mon = server.selected_monitor;
+	if (drag_mon && server.seat->drag && server.seat->drag->icon &&
+		server.seat->drag->icon->data) {
+		struct wlr_scene_node *drag_node = server.seat->drag->icon->data;
+		if (drag_node->parent != drag_mon->drag_icon)
+			wlr_scene_node_reparent(drag_node, drag_mon->drag_icon);
+		wlr_scene_node_set_position(drag_node,
+									(int32_t)round(server.cursor->x),
+									(int32_t)round(server.cursor->y));
+	}
 
 	if (server.group_bar_drag_pending) {
 		double ddx = server.cursor->x - server.group_bar_drag_x;
@@ -1625,8 +1634,13 @@ void handle_start_drag(struct wl_listener *listener, void *data) {
 	if (!drag->icon)
 		return;
 
+	Monitor *m = monitor_at_point(server.cursor->x, server.cursor->y);
+	if (!m)
+		m = server.selected_monitor;
+	if (!m)
+		return;
 	drag->icon->data =
-		&wlr_scene_drag_icon_create(server.drag_icon, drag->icon)->node;
+		&wlr_scene_drag_icon_create(m->drag_icon, drag->icon)->node;
 	LISTEN_STATIC(&drag->icon->events.destroy, handle_drag_icon_destroy);
 }
 

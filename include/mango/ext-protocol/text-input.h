@@ -16,7 +16,6 @@ struct mango_input_method_relay {
 	struct text_input *active_text_input;
 
 	struct wl_list popups;
-	struct wlr_scene_tree *popup_tree;
 
 	struct wl_listener new_text_input;
 	struct wl_listener new_input_method;

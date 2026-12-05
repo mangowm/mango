@@ -1042,7 +1042,7 @@ void wsov_layout_drag_live_projection(void) {
 	};
 	struct wlr_box monitor_clip = wsov_monitor_clip();
 	if (wsov.drag_tree->node.parent != wsov.root) {
-		monitor_clip = server.scene_geometry;
+		monitor_clip = wsov.mon ? wsov.mon->m : server.scene_geometry;
 		wlr_scene_node_raise_to_top(&wsov.drag_tree->node);
 	}
 

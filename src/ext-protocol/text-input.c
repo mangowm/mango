@@ -204,7 +204,7 @@ void update_popup_position(struct mango_input_method_popup *popup) {
 											 &popup_box);
 
 	wlr_scene_node_set_position(&popup->tree->node, popup_box.x, popup_box.y);
-	wlr_scene_node_raise_to_top(&relay->popup_tree->node);
+	wlr_scene_node_raise_to_top(&popup->tree->node);
 
 	wlr_input_popup_surface_v2_send_text_input_rectangle(
 		popup->popup_surface, &(struct wlr_box){
@@ -317,6 +317,10 @@ void handle_input_method_new_popup_surface(struct wl_listener *listener,
 
 	struct mango_input_method_popup *popup =
 		ecalloc(1, sizeof(struct mango_input_method_popup));
+	if (!server.selected_monitor) {
+		free(popup);
+		return;
+	}
 	popup->popup_surface = data;
 	popup->relay = relay;
 
@@ -327,7 +331,9 @@ void handle_input_method_new_popup_surface(struct wl_listener *listener,
 	wl_signal_add(&popup->popup_surface->surface->events.commit,
 				  &popup->commit);
 
-	popup->tree = wlr_scene_tree_create(server.layers[LyrIMPopup]);
+	popup->tree =
+		wlr_scene_tree_create(
+			server.selected_monitor->scene_layers[LyrIMPopup]);
 	popup->scene_surface = wlr_scene_subsurface_tree_create(
 		popup->tree, popup->popup_surface->surface);
 
@@ -477,7 +483,6 @@ struct mango_input_method_relay *mango_im_relay_create() {
 		ecalloc(1, sizeof(struct mango_input_method_relay));
 	wl_list_init(&relay->text_inputs);
 	wl_list_init(&relay->popups);
-	relay->popup_tree = wlr_scene_tree_create(&server.scene->tree);
 
 	relay->new_text_input.notify = handle_new_text_input;
 	wl_signal_add(&server.text_input_manager->events.new_text_input,

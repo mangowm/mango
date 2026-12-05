@@ -12,18 +12,18 @@ bool wsov_layer_has_preview(int layer_index) {
 }
 
 struct wlr_scene_tree *wsov_layer_normal_parent(LayerSurface *layer) {
-	if (!layer || !layer->layer_surface)
+	if (!layer || !layer->layer_surface || !layer->mon)
 		return NULL;
 
 	switch (layer->layer_surface->current.layer) {
 	case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
-		return server.layers[LyrBg];
+		return layer->mon->scene_layers[LyrBg];
 	case ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM:
-		return server.layers[LyrBottom];
+		return layer->mon->scene_layers[LyrBottom];
 	case ZWLR_LAYER_SHELL_V1_LAYER_TOP:
-		return server.layers[LyrTop];
+		return layer->mon->scene_layers[LyrTop];
 	case ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY:
-		return server.layers[LyrSpecialOverlay];
+		return layer->mon->scene_layers[LyrSpecialOverlay];
 	default:
 		return NULL;
 	}

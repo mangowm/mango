@@ -128,9 +128,12 @@ static void client_drag_card_restore_group_bars(Client *c) {
 		Client *owner = bar ? bar->node_data : NULL;
 		int32_t x = node->x;
 		int32_t y = node->y;
-		struct wlr_scene_tree *parent = server.layers[LyrOverlay];
+		Monitor *owner_mon = owner && owner->mon ? owner->mon : c->mon;
+		struct wlr_scene_tree *parent =
+			owner_mon ? owner_mon->scene_layers[LyrOverlay] : NULL;
 		if (owner && owner->mon)
-			parent = server.layers[client_target_layer(owner)];
+			parent =
+				owner->mon->scene_layers[client_target_layer(owner)];
 
 		wlr_scene_node_reparent(node, parent);
 		wlr_scene_node_set_position(node, drag_tree->node.x + x,
@@ -272,10 +275,10 @@ void client_drag_card_layout(Client *c) {
 
 	struct wlr_box window_box = {0, 0, card.width, card.height};
 	struct wlr_box visible_clip = {
-		.x = server.scene_geometry.x - card.x,
-		.y = server.scene_geometry.y - card.y,
-		.width = server.scene_geometry.width,
-		.height = server.scene_geometry.height,
+		.x = c->mon->m.x - card.x,
+		.y = c->mon->m.y - card.y,
+		.width = c->mon->m.width,
+		.height = c->mon->m.height,
 	};
 	wsov_live_effects_update(c->drag_card_effects, &window_box, &visible_clip,
 							 effect_scale);
@@ -345,12 +348,13 @@ bool client_drag_card_active(const Client *c) {
 
 bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 	if (!c || !geometry || c->drag_card_tree || !client_surface(c) ||
-		!client_surface(c)->mapped || !server.layers[LyrOverlay]) {
+		!client_surface(c)->mapped || !c->mon ||
+		!c->mon->scene_layers[LyrOverlay]) {
 		return false;
 	}
 
 	struct wlr_scene_tree *tree =
-		wlr_scene_tree_create(server.layers[LyrOverlay]);
+		wlr_scene_tree_create(c->mon->scene_layers[LyrOverlay]);
 	if (!tree)
 		return false;
 	MangoSceneNode *node_data = mango_scene_node_set(&tree->node, c->type, c);
@@ -512,8 +516,10 @@ void client_drag_motion(Client *c, double x, double y, bool wsov_drop_target) {
 			closest = target;
 	}
 
-	if (wsov_drop_target || (c->drag_card_tree && c->drag_card_tree->node.parent ==
-												 server.layers[LyrSpecialOverlay]))
+	if (wsov_drop_target ||
+		(c->drag_card_tree && c->mon &&
+		 c->drag_card_tree->node.parent ==
+			 c->mon->scene_layers[LyrSpecialOverlay]))
 		workspace_overview_handle_normal_drag_motion(x, y);
 
 	if (!wsov_drop_target && closest && server.drop_client &&

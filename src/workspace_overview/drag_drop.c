@@ -393,7 +393,8 @@ bool wsov_position_drag(double x, double y) {
 }
 
 bool wsov_position_drag_on_scene(double x, double y) {
-	struct wlr_scene_tree *root = server.layers[LyrSpecialOverlay];
+	struct wlr_scene_tree *root =
+		wsov.mon ? wsov.mon->scene_layers[LyrSpecialOverlay] : NULL;
 	if (!wsov.drag_tree || !root)
 		return false;
 
@@ -828,8 +829,12 @@ void workspace_overview_handle_normal_drag_motion(double x, double y) {
 	Monitor *drop_monitor = monitor_at_point(x, y);
 	bool over_wsov = workspace_overview_is_active_on(drop_monitor);
 	if (c->drag_card_tree) {
-		struct wlr_scene_tree *root =
-			server.layers[over_wsov ? LyrSpecialOverlay : LyrOverlay];
+		Monitor *target = over_wsov ? drop_monitor : c->mon;
+		struct wlr_scene_tree *root = target
+										 ? target->scene_layers[over_wsov
+																	 ? LyrSpecialOverlay
+																	 : LyrOverlay]
+										 : NULL;
 		if (root && c->drag_card_tree->node.parent != root)
 			wlr_scene_node_reparent(&c->drag_card_tree->node, root);
 		if (over_wsov)

@@ -297,13 +297,11 @@ static void tab_refresh_bars(Client *head) {
 
 	bool stacked = members >= 2;
 	bool strip = stacked && tab_focus_can_render(focus);
-	int32_t layer = client_target_layer(focus);
-
 	for (Client *it = head; it; it = it->tab_next) {
 		if (it->tab_bar &&
-			it->tab_bar->scene->node.parent != server.layers[layer])
+			it->tab_bar->scene->node.parent != it->scene_mount)
 			wlr_scene_node_reparent(&it->tab_bar->scene->node,
-									server.layers[layer]);
+									it->scene_mount);
 
 		bool in_view = tab_member_in_view(it, head->mon);
 		if (in_view)
@@ -496,18 +494,12 @@ void client_reparent_tab(Client *c) {
 		return;
 
 	Client *head = tab_head(c);
-	Client *focus = head;
 
-	for (Client *it = head; it; it = it->tab_next)
-		if (it->is_tab_focus)
-			focus = it;
-
-	int32_t layer = client_target_layer(focus);
 	for (Client *it = head; it; it = it->tab_next) {
 		if (!it->tab_bar)
 			continue;
 		wlr_scene_node_reparent(&it->tab_bar->scene->node,
-								server.layers[layer]);
+								it->scene_mount);
 	}
 }
 
@@ -516,8 +508,7 @@ void client_add_tab_bar(Client *c) {
 		return;
 
 	c->tab_bar = mango_bar_decoration_create(
-		c, TabBar, true, server.layers[client_target_layer(c)],
-		config.tabbardata, 0, 0);
+		c, TabBar, true, c->scene_mount, config.tabbardata, 0, 0);
 	if (!c->tab_bar)
 		return;
 	wlr_scene_node_lower_to_bottom(&c->tab_bar->scene->node);

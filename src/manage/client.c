@@ -1899,8 +1899,8 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 
 	// apply overlay rule
 	if (c->isoverlay && c->scene) {
-		wlr_scene_node_reparent(&c->scene->node,
-								server.layers[client_target_layer(c)]);
+		client_scene_mount_reparent(c, c->mon, c->mon,
+									client_target_layer(c));
 	}
 }
 
@@ -2077,7 +2077,7 @@ bool client_init_unmanaged(Client *c) {
 		client_update_xwayland_dest_size(c);
 		LISTEN(&c->surface.xwayland->events.set_geometry, &c->set_geometry,
 			   handle_xwayland_surface_set_geometry);
-		wlr_scene_node_reparent(&c->scene->node, server.layers[LyrOverlay]);
+		client_scene_mount_reparent(c, c->mon, c->mon, LyrOverlay);
 		if (client_wants_focus(c) && !client_stay_focused_blocks(c)) {
 			client_focus(c, 1);
 			server.exclusive_focus = c;
@@ -2331,6 +2331,48 @@ static void client_insert_tiling_order(Client *c) {
 		wl_list_insert(server.clients.prev, &c->link);
 }
 
+static Monitor *client_scene_monitor(Client *c) {
+	if (c && c->mon)
+		return c->mon;
+	return server.selected_monitor;
+}
+
+struct wlr_scene_tree *client_scene_mount_parent(Client *c, uint32_t layer) {
+	Monitor *m = client_scene_monitor(c);
+	return monitor_scene_layer(m, layer);
+}
+
+void client_scene_mount_reparent(Client *c, Monitor *oldmon, Monitor *newmon,
+								 uint32_t layer) {
+	if (!c || !c->scene_mount || !newmon)
+		return;
+
+	struct wlr_scene_tree *target = monitor_scene_layer(newmon, layer);
+	if (!target || c->scene_mount->node.parent == target)
+		return;
+	Monitor *scene_oldmon = c->scene_mon ? c->scene_mon : oldmon;
+
+	bool enabled = c->scene_mount->node.enabled;
+	wlr_scene_node_set_enabled(&c->scene_mount->node, false);
+	wlr_scene_node_reparent(&c->scene_mount->node, target);
+	wlr_scene_node_set_enabled(&c->scene_mount->node, enabled);
+	c->scene_mon = newmon;
+
+	if (scene_oldmon && scene_oldmon != newmon &&
+		scene_oldmon->scene_output) {
+		wlr_damage_ring_add_whole(&scene_oldmon->scene_output->damage_ring);
+		wlr_output_schedule_frame(scene_oldmon->wlr_output);
+	}
+	if (scene_oldmon && scene_oldmon != newmon) {
+		if (c->type == XDGShell)
+			client_set_scale(client_surface(c), newmon->wlr_output->scale);
+#ifdef XWAYLAND
+		else if (c->type == X11)
+			xwayland_apply_scale(c);
+#endif
+	}
+}
+
 void handle_client_map(struct wl_listener *listener, void *data) {
 	/* Called when the surface is mapped, or ready to display on-screen. */
 	Client *c = wl_container_of(listener, c, map);
@@ -2338,9 +2380,20 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 
 	c->id = generate_client_id();
 
-	/* Create scene tree for this client and its border */
+	/* Create a stable mount below the owning monitor's layer. Monitor and
+	 * layer changes only move this node; everything rendered for the client
+	 * remains attached below it. */
+	Monitor *scene_mon = client_scene_monitor(c);
+	struct wlr_scene_tree *mount_parent =
+		monitor_scene_layer(scene_mon, LyrTile);
+	if (!mount_parent) {
+		mango_error(true, WLR_ERROR, "No scene layer for mapped client");
+		return;
+	}
+	c->scene_mount = wlr_scene_tree_create(mount_parent);
+	c->scene_mon = scene_mon;
 	c->scene = client_surface(c)->data =
-		wlr_scene_tree_create(server.layers[LyrTile]);
+		wlr_scene_tree_create(c->scene_mount);
 	wlr_scene_node_set_enabled(&c->scene->node, c->type != XDGShell);
 	c->scene_surface =
 		c->type == XDGShell
@@ -2798,6 +2851,8 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	init_client_properties(c);
 
 	wlr_scene_node_destroy(&c->scene->node);
+	if (c->scene_mount)
+		wlr_scene_node_destroy(&c->scene_mount->node);
 	/* This must run after client_set_monitor() and the generic focus cleanup.
 	 */
 	workspace_overview_client_unmapped(c, unmapped_mon,
@@ -3391,6 +3446,8 @@ void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus) {
 	}
 
 	c->mon = m;
+	if (m)
+		client_scene_mount_reparent(c, oldmon, m, client_target_layer(c));
 
 	/* Scene graph sends surface leave/enter events on move and resize */
 	if (oldmon)
@@ -3409,6 +3466,8 @@ void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus) {
 		client_set_floating(c, c->isfloating, false);
 		client_set_fullscreen(c, c->isfullscreen,
 							  true); /* This will call arrange(c->mon) */
+		if (c->type == XDGShell)
+			client_set_scale(client_surface(c), m->wlr_output->scale);
 	}
 
 	if (focus && !client_is_x11_popup(c)) {
@@ -4181,6 +4240,7 @@ static void client_reassign_monitor(Client *c, Monitor *m) {
 		old_mon->prevsel = NULL;
 
 	c->mon = m;
+	client_scene_mount_reparent(c, old_mon, m, client_target_layer(c));
 	if (!VISIBLEON(c, m))
 		client_reset_mon_tags(c, m, 0);
 	tag_ratio_state_seed_client(c);
@@ -4309,10 +4369,16 @@ void client_swap_layout_properties(Client *c1, Client *c2) {
 }
 
 void client_swap_monitors_and_tags(Client *c1, Client *c2) {
+	Monitor *old_mon1 = c1->mon;
+	Monitor *old_mon2 = c2->mon;
 	Monitor *tmp_mon = c2->mon;
 	uint32_t tmp_tags = c2->tags;
 	c2->mon = c1->mon;
 	c1->mon = tmp_mon;
+	client_scene_mount_reparent(c1, old_mon1, c1->mon,
+								client_target_layer(c1));
+	client_scene_mount_reparent(c2, old_mon2, c2->mon,
+								client_target_layer(c2));
 	c2->tags = c1->tags;
 	c1->tags = tmp_tags;
 	tag_ratio_state_seed_client(c1);
@@ -4499,7 +4565,8 @@ void client_sync_layer(Client *c) {
 	if (!c || !c->scene || !c->mon)
 		return;
 	client_update_input_penetration(c);
-	if (c->scene->node.parent != server.layers[client_target_layer(c)])
+	if (c->scene_mount->node.parent !=
+		client_scene_mount_parent(c, client_target_layer(c)))
 		client_reparent_group(c);
 	client_sync_blur_optimized(c);
 }
@@ -4518,10 +4585,8 @@ void client_add_group_bar(Client *c) {
 		return;
 	}
 
-	uint32_t layer = client_target_layer(c);
-
 	c->group_bar = mango_bar_decoration_create(
-		c, GroupBar, false, server.layers[layer], config.groupbardata, 0, 0);
+		c, GroupBar, false, c->scene_mount, config.groupbardata, 0, 0);
 	if (!c->group_bar)
 		return;
 	wlr_scene_node_lower_to_bottom(&c->group_bar->scene->node);
@@ -4649,11 +4714,7 @@ void client_reparent_group(Client *c) {
 
 	Client *cur = client_group_head(c);
 	while (cur) {
-		if (cur->group_bar) {
-			wlr_scene_node_reparent(&cur->group_bar->scene->node,
-									server.layers[layer]);
-		}
-		wlr_scene_node_reparent(&cur->scene->node, server.layers[layer]);
+		client_scene_mount_reparent(cur, cur->mon, c->mon, layer);
 		client_sync_blur_optimized(cur);
 		cur = cur->group_next;
 	}

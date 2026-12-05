@@ -110,9 +110,10 @@ void set_xcursor_env() {
 }
 
 void reapply_rootbg(void) {
-	wlr_scene_rect_set_color(server.root_bg, config.rootcolor);
 	Monitor *m = NULL;
 	wl_list_for_each(m, &server.monitors, link) {
+		if (m->root_bg)
+			wlr_scene_rect_set_color(m->root_bg, config.rootcolor);
 		if (m->blur) {
 			wlr_scene_optimized_blur_mark_dirty(m->blur);
 		}
@@ -211,13 +212,13 @@ void reset_blur_params(void) {
 			if (m->blur != NULL) {
 				wlr_scene_node_destroy(&m->blur->node);
 			}
-			m->blur =
-				wlr_scene_optimized_blur_create(&server.scene->tree, 0, 0);
-			wlr_scene_node_reparent(&m->blur->node, server.layers[LyrBlur]);
+			m->blur = wlr_scene_optimized_blur_create(&m->scene->tree, 0, 0);
+			wlr_scene_node_reparent(&m->blur->node,
+									m->scene_layers[LyrBlur]);
 			wlr_scene_node_set_position(&m->blur->node, m->m.x, m->m.y);
 			wlr_scene_optimized_blur_set_size(m->blur, m->m.width, m->m.height);
 			wlr_scene_set_blur_data(
-				server.scene, config.blur_params.num_passes,
+				m->scene, config.blur_params.num_passes,
 				config.blur_params.radius, config.blur_params.noise,
 				config.blur_params.brightness, config.blur_params.contrast,
 				config.blur_params.saturation);
