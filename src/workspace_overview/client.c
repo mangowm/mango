@@ -1053,6 +1053,13 @@ void wsov_layout_drag_live_projection(void) {
 		wsov_layout_live_surface(entry, item, &window_box, &content_clip,
 								 &monitor_clip, true);
 	}
+	if (wsov.drag_group_bar) {
+		wlr_scene_node_set_position(&wsov.drag_group_bar->node,
+									wsov.drag_preview_x,
+									wsov.drag_preview_y -
+										wsov.drag_group_bar_height);
+		wlr_scene_node_raise_to_top(&wsov.drag_group_bar->node);
+	}
 }
 
 void wsov_layout_live_projection(void) {
