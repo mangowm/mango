@@ -250,6 +250,8 @@ struct Client {
 	bool snapshot_temp_visible;
 	/* per-frame: surface clipped away by the draw path */
 	bool is_surface_hidden;
+	/* last subsurface-tree clip installed for a native Wayland client */
+	struct wlr_box surface_clip;
 	/* temporarily hidden while workspace overview renders offscreen previews */
 	bool wsov_hidden;
 };

@@ -2346,6 +2346,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		c->type == XDGShell
 			? wlr_scene_xdg_surface_create(c->scene, c->surface.xdg)
 			: wlr_scene_subsurface_tree_create(c->scene, client_surface(c));
+	c->surface_clip = (struct wlr_box){0};
 	mango_scene_node_set(&c->scene->node, c->type, c);
 
 	client_init_xwayland(c);
@@ -4430,6 +4431,9 @@ void client_update_visibility(Client *c) {
 
 	if (c->scene->node.enabled != show)
 		wlr_scene_node_set_enabled(&c->scene->node, show);
+	if (!show && !c->animation.running && !client_is_unmanaged(c) &&
+		(c->scene->node.x != c->geom.x || c->scene->node.y != c->geom.y))
+		wlr_scene_node_set_position(&c->scene->node, c->geom.x, c->geom.y);
 
 	bool surface_show =
 		!c->is_surface_hidden && !c->ov_card_tree && !c->overview_scene_surface;
