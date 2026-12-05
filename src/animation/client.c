@@ -423,12 +423,17 @@ void client_draw_shadow(Client *c, struct ivec2 offsets) {
 		.height = shadow_box.height,
 	};
 
-	int32_t right = GEZERO(absolute_shadow_box.x + absolute_shadow_box.width -
-						   c->mon->m.x - c->mon->m.width);
-	int32_t bottom = GEZERO(absolute_shadow_box.y + absolute_shadow_box.height -
-							c->mon->m.y - c->mon->m.height);
-	int32_t left = GEZERO(c->mon->m.x - absolute_shadow_box.x);
-	int32_t top = GEZERO(c->mon->m.y - absolute_shadow_box.y);
+	int32_t left, right, top, bottom;
+	if (client_is_ignore_output_clip(c)) {
+		left = right = top = bottom = 0;
+	} else {
+		right = GEZERO(absolute_shadow_box.x + absolute_shadow_box.width -
+					   c->mon->m.x - c->mon->m.width);
+		bottom = GEZERO(absolute_shadow_box.y + absolute_shadow_box.height -
+						c->mon->m.y - c->mon->m.height);
+		left = GEZERO(c->mon->m.x - absolute_shadow_box.x);
+		top = GEZERO(c->mon->m.y - absolute_shadow_box.y);
+	}
 
 	left = MANGO_MIN(left, shadow_box.width);
 	right = MANGO_MIN(right, shadow_box.width);

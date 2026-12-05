@@ -169,18 +169,32 @@ static void wsov_live_effects_update_impl(struct wsov_live_effects *effects,
 		struct wlr_box shadow_node = {0};
 		struct clipped_region clipped = clipped_region_get_default();
 		if (enabled) {
-			int spread = (int)lround(config.shadows_size * scale);
+			int border = MANGO_MAX(0, (int)lround(client->bw * scale));
+			int bwoffset =
+				border > 0 && check_hit_no_border(client) ? border : 0;
+			int content_width =
+				MANGO_MAX(1, window_box->width - 2 * border);
+			int content_height =
+				MANGO_MAX(1, window_box->height - 2 * border);
+			int delta =
+				(int)lround(config.shadows_size * scale) + border - bwoffset;
 			struct wlr_box shadow_box = {
 				.x = window_box->x +
-					 (int)lround(config.shadows_position_x * scale) - spread,
+					 (int)lround(config.shadows_position_x * scale) + bwoffset,
 				.y = window_box->y +
-					 (int)lround(config.shadows_position_y * scale) - spread,
-				.width = window_box->width + 2 * spread,
-				.height = window_box->height + 2 * spread,
+					 (int)lround(config.shadows_position_y * scale) + bwoffset,
+				.width = content_width + 2 * delta,
+				.height = content_height + 2 * delta,
+			};
+			struct wlr_box client_box = {
+				.x = window_box->x + bwoffset,
+				.y = window_box->y + bwoffset,
+				.width = content_width + 2 * border - 2 * bwoffset,
+				.height = content_height + 2 * border - 2 * bwoffset,
 			};
 			struct wlr_box window_clip = {0};
 			if (wlr_box_intersection(&shadow_node, &shadow_box, monitor_clip) &&
-				wlr_box_intersection(&window_clip, window_box, &shadow_node)) {
+				wlr_box_intersection(&window_clip, &client_box, &shadow_node)) {
 				clipped.area = (struct wlr_box){
 					.x = window_clip.x - shadow_node.x,
 					.y = window_clip.y - shadow_node.y,
