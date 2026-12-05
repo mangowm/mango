@@ -235,8 +235,25 @@ void wsov_capture_bar_buffer(struct wsov_bar_item *item,
 	};
 }
 
+void wsov_capture_bar_item(MangoBarDecoration *bar,
+						   struct wsov_bar_item *item) {
+	if (!bar || !item)
+		return;
+	memset(item, 0, sizeof(*item));
+	Client *owner = bar->node_data;
+	item->layer = owner ? client_target_layer(owner) : LyrTile;
+	if (owner && !bar->scene_buffer->buffer)
+		mango_bar_decoration_update(
+			bar, client_get_title(owner),
+			wsov.mon->wlr_output ? wsov.mon->wlr_output->scale : 1.0f);
+	wsov_capture_bar_rect(item, bar->border);
+	wsov_capture_bar_rect(item, bar->bg);
+	wsov_capture_bar_buffer(item, bar->scene_buffer);
+	wsov_capture_bar_buffer(item, bar->close_buffer);
+}
+
 void wsov_capture_bar(struct wsov_cell *cell, MangoBarDecoration *bar) {
-	if (!bar)
+	if (!cell || !bar)
 		return;
 	if (cell->bar_item_count == cell->bar_item_capacity) {
 		int capacity =
@@ -249,17 +266,7 @@ void wsov_capture_bar(struct wsov_cell *cell, MangoBarDecoration *bar) {
 		cell->bar_item_capacity = capacity;
 	}
 	struct wsov_bar_item *item = &cell->bar_items[cell->bar_item_count++];
-	memset(item, 0, sizeof(*item));
-	Client *owner = bar->node_data;
-	item->layer = owner ? client_target_layer(owner) : LyrTile;
-	if (owner && !bar->scene_buffer->buffer)
-		mango_bar_decoration_update(
-			bar, client_get_title(owner),
-			wsov.mon->wlr_output ? wsov.mon->wlr_output->scale : 1.0f);
-	wsov_capture_bar_rect(item, bar->border);
-	wsov_capture_bar_rect(item, bar->bg);
-	wsov_capture_bar_buffer(item, bar->scene_buffer);
-	wsov_capture_bar_buffer(item, bar->close_buffer);
+	wsov_capture_bar_item(bar, item);
 }
 
 void wsov_clear_cell_bars(struct wsov_cell *cell) {

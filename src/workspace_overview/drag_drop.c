@@ -52,6 +52,88 @@ static struct wsov_state *wsov_state_for_root(struct wlr_scene_tree *root) {
 	return NULL;
 }
 
+static void wsov_release_bar_item(struct wsov_bar_item *item) {
+	if (!item)
+		return;
+	for (int i = 0; i < item->buffer_count; i++) {
+		if (item->buffers[i].buffer)
+			wlr_buffer_unlock(item->buffers[i].buffer);
+	}
+	item->buffer_count = 0;
+}
+
+static struct wlr_buffer *
+wsov_render_drag_group_bar(Client *c, const struct wlr_box *source_box,
+						   int width, int height, int *bar_height) {
+	if (!c || !source_box || !bar_height || source_box->width <= 0 ||
+		source_box->height <= 0 || width <= 0 || height <= 0 ||
+		config.group_bar_height <= 0 || !c->group_bar ||
+		!client_wants_group_bar(c))
+		return NULL;
+
+	double scale_x = (double)width / source_box->width;
+	double scale_y = (double)height / source_box->height;
+	double scale = fmin(scale_x, scale_y);
+	*bar_height =
+		MANGO_MAX(1, (int)lround(config.group_bar_height * scale));
+
+	struct wlr_box saved = c->animation.current;
+	c->animation.current = *source_box;
+	client_draw_group_bar(c, (struct ivec2){0});
+	c->animation.current = saved;
+
+	struct wlr_buffer *buffer = wsov_create_buffer(width, *bar_height);
+	if (!buffer)
+		return NULL;
+	struct wlr_render_pass *pass =
+		wlr_renderer_begin_buffer_pass(server.renderer, buffer, NULL);
+	if (!pass) {
+		wlr_buffer_drop(buffer);
+		return NULL;
+	}
+
+	struct wsov_render_resources resources = {0};
+	resources.target = buffer;
+	wsov_add_rect(pass,
+				  (struct wlr_box){0, 0, width, *bar_height},
+				  (float[4]){0, 0, 0, 0}, WLR_RENDER_BLEND_MODE_NONE);
+
+	pixman_region32_t clip;
+	pixman_region32_init_rect(&clip, 0, 0, width, *bar_height);
+	int origin_y = source_box->y - (int32_t)config.group_bar_height;
+	for (Client *cur = client_group_head(c); cur; cur = cur->group_next) {
+		if (!cur->group_bar || !cur->group_bar->scene->node.enabled)
+			continue;
+		struct wsov_bar_item item = {0};
+		wsov_capture_bar_item(cur->group_bar, &item);
+		wsov_render_bar_item_at(pass, &item, &resources, source_box->x,
+								origin_y, scale_x, scale_y, &clip);
+		wsov_release_bar_item(&item);
+	}
+	pixman_region32_fini(&clip);
+
+	if (!wlr_render_pass_submit(pass)) {
+		wsov_release_textures(&resources);
+		wlr_buffer_drop(buffer);
+		return NULL;
+	}
+	wsov_release_textures(&resources);
+	return buffer;
+}
+
+static void wsov_destroy_drag_group_bar(void) {
+	if (wsov.drag_group_bar) {
+		wlr_scene_buffer_set_buffer(wsov.drag_group_bar, NULL);
+		wlr_scene_node_destroy(&wsov.drag_group_bar->node);
+		wsov.drag_group_bar = NULL;
+	}
+	if (wsov.drag_group_bar_buffer) {
+		wlr_buffer_drop(wsov.drag_group_bar_buffer);
+		wsov.drag_group_bar_buffer = NULL;
+	}
+	wsov.drag_group_bar_height = 0;
+}
+
 static void wsov_restore_drag_live_tree(void) {
 	if (!wsov.drag_tree)
 		return;
@@ -80,6 +162,7 @@ static void wsov_restore_drag_live_tree(void) {
 }
 
 void wsov_destroy_drag_live(void) {
+	wsov_destroy_drag_group_bar();
 	wsov_restore_drag_live_tree();
 	wsov.drag_width = 0;
 	wsov.drag_height = 0;
@@ -230,6 +313,24 @@ bool wsov_begin_drag_live(struct wsov_item *item, double cursor_x,
 	wlr_scene_node_set_position(&live->tree->node, 0, 0);
 	wlr_scene_node_set_enabled(&live->tree->node, true);
 	wlr_scene_node_raise_to_top(&tree->node);
+
+	wsov.drag_group_bar_buffer = wsov_render_drag_group_bar(
+		wsov.drag_client, &source_item->workspace_geom, width, height,
+		&wsov.drag_group_bar_height);
+	if (wsov.drag_group_bar_buffer) {
+		wsov.drag_group_bar =
+			wlr_scene_buffer_create(tree, wsov.drag_group_bar_buffer);
+		if (wsov.drag_group_bar) {
+			wlr_scene_buffer_set_filter_mode(wsov.drag_group_bar,
+											 WLR_SCALE_FILTER_BILINEAR);
+			wlr_scene_buffer_set_dest_size(wsov.drag_group_bar, width,
+										   wsov.drag_group_bar_height);
+			wlr_scene_node_set_position(
+				&wsov.drag_group_bar->node, x,
+				y - wsov.drag_group_bar_height);
+			wlr_scene_node_raise_to_top(&wsov.drag_group_bar->node);
+		}
+	}
 
 	wsov.drag_preview_x = x;
 	wsov.drag_preview_y = y;
