@@ -353,6 +353,15 @@ void client_draw_group_bar(Client *c, struct ivec2 offsets) {
 	int32_t left_over = offsets.x;		  // left
 	int32_t right_over = offsets.width;	  // right
 
+	bool in_drag_card =
+		c->drag_card_tree &&
+		c->group_bar->scene->node.parent == c->drag_card_tree;
+	if (in_drag_card) {
+		tab_x = 0;
+		tab_y = -(int32_t)config.group_bar_height;
+		top_over = bottom_over = left_over = right_over = 0;
+	}
+
 	if (top_over > 0) {
 		tab_y = c->mon->m.y;
 		th = config.group_bar_height - top_over;

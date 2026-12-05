@@ -100,10 +100,49 @@ static void client_drag_card_surface_add(struct wlr_surface *surface, int sx,
 	wl_list_insert(&c->drag_card_surfaces, &entry->link);
 }
 
+static void client_drag_card_attach_group_bars(Client *c) {
+	if (!c || !c->drag_card_tree)
+		return;
+
+	for (Client *cur = client_group_head(c); cur; cur = cur->group_next) {
+		if (!cur->group_bar)
+			continue;
+		struct wlr_scene_node *node = &cur->group_bar->scene->node;
+		if (node->parent != c->drag_card_tree)
+			wlr_scene_node_reparent(node, c->drag_card_tree);
+	}
+}
+
+static void client_drag_card_restore_group_bars(Client *c) {
+	if (!c || !c->drag_card_tree)
+		return;
+
+	struct wlr_scene_tree *drag_tree = c->drag_card_tree;
+	struct wlr_scene_node *node, *tmp;
+	wl_list_for_each_safe(node, tmp, &drag_tree->children, link) {
+		MangoSceneNode *data = node->data;
+		if (!data || data->type != GroupBar)
+			continue;
+
+		MangoBarDecoration *bar = data->owner;
+		Client *owner = bar ? bar->node_data : NULL;
+		int32_t x = node->x;
+		int32_t y = node->y;
+		struct wlr_scene_tree *parent = server.layers[LyrOverlay];
+		if (owner && owner->mon)
+			parent = server.layers[client_target_layer(owner)];
+
+		wlr_scene_node_reparent(node, parent);
+		wlr_scene_node_set_position(node, drag_tree->node.x + x,
+									drag_tree->node.y + y);
+	}
+}
+
 static void client_drag_card_destroy_nodes(Client *c) {
 	if (!c)
 		return;
 
+	client_drag_card_restore_group_bars(c);
 	struct client_drag_card_surface *entry, *tmp;
 	wl_list_for_each_safe(entry, tmp, &c->drag_card_surfaces, link) {
 		wl_list_remove(&entry->commit.link);
@@ -186,6 +225,7 @@ void client_drag_card_layout(Client *c) {
 
 	c->animation.current = card;
 	wlr_scene_node_set_position(&c->drag_card_tree->node, card.x, card.y);
+	client_draw_group_bar(c, (struct ivec2){0});
 	wlr_scene_node_raise_to_top(&c->drag_card_tree->node);
 
 	double scale_x = (double)card.width / source.width;
@@ -342,9 +382,8 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 	}
 	wlr_scene_node_set_enabled(&c->drag_card_shield->node, false);
 
+	client_drag_card_attach_group_bars(c);
 	client_drag_card_update(c, geometry);
-	if (c->group_bar)
-		wlr_scene_node_set_enabled(&c->group_bar->scene->node, false);
 	if (c->tab_bar)
 		wlr_scene_node_set_enabled(&c->tab_bar->scene->node, false);
 	client_update_visibility(c);
