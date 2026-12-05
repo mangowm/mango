@@ -739,9 +739,10 @@ static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 									 const struct wlr_box *window_box,
 									 const struct wlr_box *content_clip,
 									 const struct wlr_box *overflow_clip,
+									 const struct wlr_box *effect_clip,
 									 bool force_effects) {
 	if (!entry || !entry->scene_surface || !item || !window_box ||
-		!content_clip || !overflow_clip) {
+		!content_clip || !overflow_clip || !effect_clip) {
 		wsov_hide_live_surface(entry, 1.0);
 		return;
 	}
@@ -804,7 +805,7 @@ static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 		wsov_live_effects_apply_surface(entry->effects, buffer, effect_scale);
 		entry->effect_frame_serial = wsov.mon ? wsov.mon->frame_serial : 0;
 	}
-	wsov_live_effects_update(entry->effects, window_box, overflow_clip,
+	wsov_live_effects_update(entry->effects, window_box, effect_clip,
 							 effect_scale);
 
 	double preview_x;
@@ -997,7 +998,7 @@ void wsov_layout_live_projection_impl(void) {
 								   view.scale_y)),
 			};
 			wsov_layout_live_surface(entry, item, &window_box, &content_clip,
-									 &overflow_clip, false);
+									 &overflow_clip, &monitor_clip, false);
 		}
 		wsov_clip_live_card(cell, &overflow_clip);
 	}
@@ -1051,7 +1052,7 @@ void wsov_layout_drag_live_projection(void) {
 		if (entry->client != wsov.drag_client)
 			continue;
 		wsov_layout_live_surface(entry, item, &window_box, &content_clip,
-								 &monitor_clip, true);
+								 &monitor_clip, &monitor_clip, true);
 	}
 	if (wsov.drag_group_bar) {
 		wlr_scene_node_set_position(&wsov.drag_group_bar->node,
