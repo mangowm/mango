@@ -61,7 +61,9 @@ void wsov_live_effects_update(struct wsov_live_effects *effects,
 		box.width <= 0 || box.height <= 0)
 		return;
 
-	int border = MANGO_MAX(1, (int)lround(effects->client->bw * scale));
+	int border = effects->client->bw > 0
+					 ? MANGO_MAX(1, (int)lround(effects->client->bw * scale))
+					 : 0;
 	if (border > box.width / 2)
 		border = box.width / 2;
 	if (border > box.height / 2)
