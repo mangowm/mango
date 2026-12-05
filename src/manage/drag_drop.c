@@ -365,7 +365,8 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 	c->drag_card_geom = *geometry;
 	wl_list_init(&c->drag_card_surfaces);
 
-	c->drag_card_effects = wsov_live_effects_create(tree, c);
+	c->drag_card_effects =
+		c->bw > 0 ? wsov_live_effects_create(tree, c) : NULL;
 
 	wlr_surface_for_each_surface(client_surface(c),
 								 client_drag_card_surface_add, c);
