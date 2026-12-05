@@ -1908,6 +1908,9 @@ void client_set_unfocused_opacity_animation(Client *c) {
 }
 void client_set_focused_opacity_animation(Client *c) {
 	wlr_scene_node_lower_to_bottom(&c->border->node);
+	if(c->shadow) {
+		wlr_scene_node_lower_to_bottom(&c->shadow->node);
+	}
 
 	if (!config.animations) {
 		client_update_border_color(c);
