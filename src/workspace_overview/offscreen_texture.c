@@ -365,7 +365,11 @@ void wsov_capture_cell_bars(struct wsov_cell *cell) {
 			if (tab_anchor)
 				wsov_draw_tabbar_for_capture(tab_anchor);
 			for (Client *cur = tab_head; cur; cur = cur->tab_next) {
-				if (cur->tab_bar && cur->tab_bar->scene->node.enabled)
+				MangoBarDecoration *bar = cur->tab_bar;
+				Client *owner = bar ? bar->node_data : NULL;
+				if (bar && bar->scene->node.enabled && owner &&
+					(owner->isglobal ||
+					 (owner->tags & wsov_tag_bit(cell->tag))))
 					wsov_capture_bar(cell, cur->tab_bar);
 			}
 		}
