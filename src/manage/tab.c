@@ -7,6 +7,7 @@
 #include "mango/layout/layout.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_scene.h>
@@ -199,7 +200,8 @@ static void clear_tab_projection(Monitor *m) {
 	wl_list_for_each(c, &server.clients, link) {
 		if (c->mon != m)
 			continue;
-		if (m->is_ws_overview && c->wsov_hidden)
+		if (m->is_ws_overview && c->wsov_hidden &&
+			!workspace_overview_is_capturing_layout_on(m))
 			continue;
 		bool was_hidden = c->is_tab_hidden;
 		c->tab_prev = NULL;
