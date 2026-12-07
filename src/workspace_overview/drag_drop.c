@@ -971,7 +971,17 @@ static bool wsov_transfer_drag_to_monitor(struct wsov_state *source,
 	struct wsov_cell *source_cell = wsov_cell_for_tag(source->source_tag);
 	if (!target_bit)
 		return false;
-	if (!source_cell ||
+	if (!source_cell)
+		return false;
+
+	bool live_trees_ready =
+		drop_cell->live_lower_tree && drop_cell->live_upper_tree;
+	if (!live_trees_ready) {
+		wsov_current = target;
+		live_trees_ready = wsov_create_cell_live_trees(drop_cell);
+		wsov_current = source;
+	}
+	if (!live_trees_ready ||
 		!wsov_move_drag_live_to_cell(source_cell, drop_cell, c))
 		return false;
 
