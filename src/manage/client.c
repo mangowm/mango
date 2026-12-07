@@ -1820,8 +1820,11 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 
 	// rule action only apply after map not apply in the init commit
 	struct wlr_surface *surface = client_surface(c);
-	if (!surface || !surface->mapped)
+	if (!surface || !surface->mapped) {
+		if (rule_mon)
+			*rule_mon = mon;
 		return;
+	}
 
 	// apply swallow rule
 	c->pid = client_get_pid(c);
@@ -2501,11 +2504,22 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 	if (c->surface.xdg->initial_commit) {
 		// xdg client will first enter this before mapnotify
 		init_client_properties(c);
-		client_set_rules(c, NULL, NULL);
+		Monitor *rule_mon = NULL;
+		client_set_rules(c, &rule_mon, NULL);
 		if (c->mon) {
 			client_set_scale(client_surface(c), c->mon->wlr_output->scale);
 		}
 		client_set_monitor(c, NULL, 0, true);
+
+		Monitor *fs_mon =
+			rule_mon ? rule_mon : (c->mon ? c->mon : server.selected_monitor);
+		if (fs_mon && !fs_mon->isoverview && fs_mon->m.width > 0 &&
+			fs_mon->m.height > 0 &&
+			(c->isfullscreen || client_wants_fullscreen(c))) {
+			wlr_xdg_toplevel_set_fullscreen(c->surface.xdg->toplevel, true);
+			wlr_xdg_toplevel_set_size(c->surface.xdg->toplevel, fs_mon->m.width,
+									  fs_mon->m.height);
+		}
 
 		uint32_t serial = wlr_xdg_surface_schedule_configure(c->surface.xdg);
 		if (serial > 0) {
