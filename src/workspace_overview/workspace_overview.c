@@ -195,6 +195,23 @@ void wsov_finish_client_geometry(Client *c) {
 	client_set_finish_geometry(c);
 }
 
+static void wsov_detach_foreign_drag_trees(struct wsov_state *state) {
+	if (!state || !state->root)
+		return;
+
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		struct wsov_state *owner = m->workspace_overview;
+		if (!owner || owner == state || !owner->root || !owner->drag_tree ||
+			owner->drag_tree->node.parent != state->root)
+			continue;
+
+		wlr_scene_node_reparent(&owner->drag_tree->node, owner->root);
+		wlr_scene_node_set_position(&owner->drag_tree->node, 0, 0);
+		wlr_scene_node_raise_to_top(&owner->drag_tree->node);
+	}
+}
+
 void wsov_finalize_close(uint32_t focus_tag) {
 	if (!wsov_is_active())
 		return;
@@ -205,6 +222,7 @@ void wsov_finalize_close(uint32_t focus_tag) {
 	bool focus_explicit = wsov.close_focus_explicit;
 	wsov_cancel_scheduled_rebuild();
 	wsov_cancel_drag();
+	wsov_detach_foreign_drag_trees(state);
 	wsov.closing = true;
 
 	wsov_detach_frame_listener();
