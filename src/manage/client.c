@@ -3715,6 +3715,11 @@ void reset_maximizescreen_size(Client *c) {
 	struct wlr_box geom;
 	int32_t gappoh, gappov;
 
+	/* Scroller positions maximized clients together with their stack. Resetting
+	 * them here would overwrite that geometry before the layout runs. */
+	if (!c || !c->mon || is_scroller_layout(c->mon))
+		return;
+
 	maximize_screen_gaps(c, &gappoh, &gappov);
 
 	geom.x = c->mon->w.x + gappoh;
