@@ -2001,7 +2001,7 @@ bool client_set_focus_opacity(Client *c) {
 							? opacity_eased_progress
 							: 1.0;
 		float opacity =
-			(server.selected_monitor && c == server.selected_monitor->sel)
+			(client_surface(c) == server.seat->keyboard_state.focused_surface)
 				? c->focused_opacity
 				: c->unfocused_opacity;
 		float target_opacity = percent * (1.0 - config.fadein_begin_opacity) +
@@ -2058,7 +2058,7 @@ bool client_set_focus_opacity(Client *c) {
 
 		if (client_step_focus_animation(c, linear_progress))
 			return true;
-	} else if (server.selected_monitor && c == server.selected_monitor->sel) {
+	} else if (client_surface(c) == server.seat->keyboard_state.focused_surface) {
 		c->opacity_animation.running = false;
 		c->opacity_animation.current_opacity = c->focused_opacity;
 		memcpy(c->opacity_animation.current_border_color, border_color,
