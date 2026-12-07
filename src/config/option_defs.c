@@ -382,6 +382,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->snap_distance = atoi(value);
 	} else if (strcmp(key, "enable_floating_snap") == 0) {
 		config->enable_floating_snap = atoi(value);
+	} else if (strcmp(key, "single_z_stack") == 0) {
+		config->single_z_stack = atoi(value);
 	} else if (strcmp(key, "float_full_to_top") == 0) {
 		config->float_full_to_top = atoi(value);
 	} else if (strcmp(key, "drag_tile_to_tile") == 0) {

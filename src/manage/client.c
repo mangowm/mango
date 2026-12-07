@@ -4471,6 +4471,13 @@ uint32_t client_target_layer(Client *c) {
 	if (c->isoverlay)
 		return special_overlay ? LyrSpecialOverlay : LyrOverlay;
 
+	if (config.single_z_stack) {
+		if (special_overlay)
+			return c->isfullscreen ? LyrSpecialFullscreen : LyrSpecialFloat;
+
+		return c->isfullscreen ? LyrFullscreen : LyrFloat;
+	}
+
 	if (config.float_full_to_top) {
 		if (special_overlay)
 			return c->isfloating || c->isfullscreen ? LyrTop
