@@ -139,6 +139,13 @@ void wsov_live_surface_commit(struct wl_listener *listener, void *data) {
 	 * be unnecessarily expensive for ordinary content commits.
 	 */
 	wsov_refresh_live_surface_offsets(entry->client, entry->cell);
+	/*
+	 * The scene surface's own commit handler resets the buffer opacity (to the
+	 * alpha-modifier value, normally 1.0) and its source/destination boxes.
+	 * Force the next layout pass to reapply the client's opacity and effects,
+	 * even if it runs again within the same output frame serial.
+	 */
+	entry->effect_frame_serial = 0;
 	wsov_mark_live_layout_dirty();
 	wsov_leave_state(previous);
 }
