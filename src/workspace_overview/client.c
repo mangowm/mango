@@ -139,6 +139,7 @@ void wsov_live_surface_commit(struct wl_listener *listener, void *data) {
 	 * be unnecessarily expensive for ordinary content commits.
 	 */
 	wsov_refresh_live_surface_offsets(entry->client, entry->cell);
+	entry->opacity_dirty = true;
 	wsov_mark_live_layout_dirty();
 	wsov_leave_state(previous);
 }
@@ -225,6 +226,7 @@ void wsov_live_surface_add(struct wlr_surface *surface, int sx, int sy,
 	entry->surface = surface;
 	entry->sx = sx;
 	entry->sy = sy;
+	entry->opacity_dirty = true;
 	entry->destroy.notify = wsov_live_surface_destroy;
 	/*
 	 * Remove our buffer listener before the scene surface's own destroy
@@ -763,6 +765,21 @@ static void wsov_hide_live_surface(struct wsov_live_surface *entry,
 	wsov_live_effects_update(entry->effects, NULL, NULL, effect_scale);
 }
 
+static void wsov_sync_live_surface_opacity(struct wsov_live_surface *entry) {
+	if (!entry || !entry->client || !entry->scene_surface ||
+		!entry->scene_surface->buffer) {
+		return;
+	}
+
+	float opacity = CLAMP_FLOAT(
+		entry->client->opacity_animation.current_opacity, 0.0f, 1.0f);
+	if (entry->opacity_dirty ||
+		entry->scene_surface->buffer->opacity != opacity) {
+		wlr_scene_buffer_set_opacity(entry->scene_surface->buffer, opacity);
+	}
+	entry->opacity_dirty = false;
+}
+
 static void wsov_layout_live_client_shield(struct wsov_cell *cell,
 										   Client *client,
 										   const struct wlr_box *content_clip,
@@ -850,11 +867,9 @@ static void wsov_layout_live_surface(struct wsov_live_surface *entry,
 	double surface_scale_x = content_clip->width / content_w;
 	double surface_scale_y = content_clip->height / content_h;
 	double effect_scale = fmin(surface_scale_x, surface_scale_y);
+	wsov_sync_live_surface_opacity(entry);
 	if (force_effects || !wsov.mon ||
 		entry->effect_frame_serial != wsov.mon->frame_serial) {
-		double opacity = CLAMP_FLOAT(
-			entry->client->opacity_animation.current_opacity, 0.0, 1.0);
-		wlr_scene_buffer_set_opacity(buffer, opacity);
 		wsov_live_effects_apply_surface(entry->effects, buffer, effect_scale);
 		entry->effect_frame_serial = wsov.mon ? wsov.mon->frame_serial : 0;
 	}
