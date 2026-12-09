@@ -223,8 +223,7 @@ void wsov_update_drag_scroll(Client *c, double x, double y) {
 
 void wsov_update_drag_scroll_on(struct wsov_state *state, Client *c, double x,
 								double y) {
-	if (!state || !state->mon ||
-		state->mon->workspace_overview != state ||
+	if (!state || !state->mon || state->mon->workspace_overview != state ||
 		!workspace_overview_is_active_on(state->mon))
 		return;
 
@@ -243,8 +242,8 @@ void wsov_clear_drag_scroll_except(struct wsov_state *keep) {
 			state->pressed && state->moved && state->has_drag_client;
 		if (state == wsov_current && owns_drag)
 			continue;
-		bool had_scroll = state->drag_scroll_direction != 0 ||
-						  state->drag_scroll_frame_valid;
+		bool had_scroll =
+			state->drag_scroll_direction != 0 || state->drag_scroll_frame_valid;
 		state->drag_scroll_direction = 0;
 		state->drag_scroll_frame_valid = false;
 		if (!state->pressed && !state->has_drag_client) {

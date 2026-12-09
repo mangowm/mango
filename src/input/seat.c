@@ -29,8 +29,8 @@ static bool seat_input_is_pointer_blocked(struct wlr_seat *seat) {
 		   seat_pointer_focus_is_overview_client(seat);
 }
 
-static bool tablet_tool_focus_is_overview_client(
-	struct wlr_tablet_v2_tablet_tool *tool) {
+static bool
+tablet_tool_focus_is_overview_client(struct wlr_tablet_v2_tablet_tool *tool) {
 	return tool && tool->focused_surface &&
 		   seat_surface_is_overview_client(tool->focused_surface);
 }
@@ -109,8 +109,7 @@ void mango_seat_keyboard_notify_enter(
 
 void mango_seat_keyboard_enter(struct wlr_seat *seat,
 							   struct wlr_surface *surface,
-							   const uint32_t keycodes[],
-							   size_t num_keycodes,
+							   const uint32_t keycodes[], size_t num_keycodes,
 							   const struct wlr_keyboard_modifiers *modifiers) {
 	if (seat)
 		wlr_seat_keyboard_enter(seat, surface, keycodes, num_keycodes,
@@ -163,8 +162,7 @@ void mango_seat_touch_notify_motion(struct wlr_seat *seat, uint32_t time_msec,
 	if (!seat)
 		return;
 
-	struct wlr_touch_point *point =
-		wlr_seat_touch_get_point(seat, touch_id);
+	struct wlr_touch_point *point = wlr_seat_touch_get_point(seat, touch_id);
 	if ((point && seat_surface_is_overview_client(point->surface)) ||
 		(!point && seat_input_is_pointer_blocked(seat)))
 		return;
@@ -191,8 +189,7 @@ void mango_seat_touch_notify_frame(struct wlr_seat *seat) {
 }
 
 void mango_seat_touch_notify_clear_focus(struct wlr_seat *seat,
-										 uint32_t time_msec,
-										 int32_t touch_id) {
+										 uint32_t time_msec, int32_t touch_id) {
 	if (seat)
 		wlr_seat_touch_notify_clear_focus(seat, time_msec, touch_id);
 }
@@ -280,9 +277,9 @@ void mango_tablet_tool_notify_button(
 		wlr_tablet_v2_tablet_tool_notify_button(tool, button, state);
 }
 
-uint32_t mango_tablet_pad_notify_enter(
-	struct wlr_tablet_v2_tablet_pad *pad, struct wlr_tablet_v2_tablet *tablet,
-	struct wlr_surface *surface) {
+uint32_t mango_tablet_pad_notify_enter(struct wlr_tablet_v2_tablet_pad *pad,
+									   struct wlr_tablet_v2_tablet *tablet,
+									   struct wlr_surface *surface) {
 	if (!pad || !tablet || seat_surface_is_overview_client(surface))
 		return 0;
 	return wlr_tablet_v2_tablet_pad_notify_enter(pad, tablet, surface);
@@ -295,9 +292,9 @@ uint32_t mango_tablet_pad_notify_leave(struct wlr_tablet_v2_tablet_pad *pad,
 	return wlr_tablet_v2_tablet_pad_notify_leave(pad, surface);
 }
 
-void mango_tablet_pad_notify_button(
-	struct wlr_tablet_v2_tablet_pad *pad, size_t button, uint32_t time,
-	enum zwp_tablet_pad_v2_button_state state) {
+void mango_tablet_pad_notify_button(struct wlr_tablet_v2_tablet_pad *pad,
+									size_t button, uint32_t time,
+									enum zwp_tablet_pad_v2_button_state state) {
 	if (pad && !seat_input_is_pointer_blocked(server.seat))
 		wlr_tablet_v2_tablet_pad_notify_button(pad, button, time, state);
 }
@@ -307,7 +304,7 @@ void mango_tablet_pad_notify_strip(struct wlr_tablet_v2_tablet_pad *pad,
 								   uint32_t time) {
 	if (pad && !seat_input_is_pointer_blocked(server.seat))
 		wlr_tablet_v2_tablet_pad_notify_strip(pad, strip, position, finger,
-											 time);
+											  time);
 }
 
 void mango_tablet_pad_notify_ring(struct wlr_tablet_v2_tablet_pad *pad,
@@ -328,7 +325,7 @@ void mango_pointer_gestures_send_swipe_begin(
 	uint32_t time_msec, uint32_t fingers) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_swipe_begin(gestures, seat, time_msec,
-												fingers);
+												 fingers);
 }
 
 void mango_pointer_gestures_send_swipe_update(
@@ -336,7 +333,7 @@ void mango_pointer_gestures_send_swipe_update(
 	uint32_t time_msec, double dx, double dy) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_swipe_update(gestures, seat, time_msec, dx,
-												 dy);
+												  dy);
 }
 
 void mango_pointer_gestures_send_swipe_end(
@@ -344,7 +341,7 @@ void mango_pointer_gestures_send_swipe_end(
 	uint32_t time_msec, bool cancelled) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_swipe_end(gestures, seat, time_msec,
-											  cancelled);
+											   cancelled);
 }
 
 void mango_pointer_gestures_send_pinch_begin(
@@ -352,15 +349,15 @@ void mango_pointer_gestures_send_pinch_begin(
 	uint32_t time_msec, uint32_t fingers) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_pinch_begin(gestures, seat, time_msec,
-												fingers);
+												 fingers);
 }
 
 void mango_pointer_gestures_send_pinch_update(
 	struct wlr_pointer_gestures_v1 *gestures, struct wlr_seat *seat,
 	uint32_t time_msec, double dx, double dy, double scale, double rotation) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
-		wlr_pointer_gestures_v1_send_pinch_update(
-			gestures, seat, time_msec, dx, dy, scale, rotation);
+		wlr_pointer_gestures_v1_send_pinch_update(gestures, seat, time_msec, dx,
+												  dy, scale, rotation);
 }
 
 void mango_pointer_gestures_send_pinch_end(
@@ -368,7 +365,7 @@ void mango_pointer_gestures_send_pinch_end(
 	uint32_t time_msec, bool cancelled) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_pinch_end(gestures, seat, time_msec,
-											  cancelled);
+											   cancelled);
 }
 
 void mango_pointer_gestures_send_hold_begin(
@@ -376,7 +373,7 @@ void mango_pointer_gestures_send_hold_begin(
 	uint32_t time_msec, uint32_t fingers) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_hold_begin(gestures, seat, time_msec,
-											   fingers);
+												fingers);
 }
 
 void mango_pointer_gestures_send_hold_end(
@@ -384,7 +381,7 @@ void mango_pointer_gestures_send_hold_end(
 	uint32_t time_msec, bool cancelled) {
 	if (gestures && !seat_input_is_pointer_blocked(seat))
 		wlr_pointer_gestures_v1_send_hold_end(gestures, seat, time_msec,
-											 cancelled);
+											  cancelled);
 }
 
 void mango_relative_pointer_send_relative_motion(
