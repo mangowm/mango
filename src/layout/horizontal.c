@@ -652,8 +652,7 @@ void grid(Monitor *m) {
 		wl_list_for_each(c, &server.clients, link) {
 			if (c->mon != m)
 				continue;
-			if (VISIBLEON(c, m) && !c->isunglobal &&
-				ISFAKETILED(c)) {
+			if (VISIBLEON(c, m) && !c->isunglobal && ISFAKETILED(c)) {
 				cw = (m->w.width - 2 * target_gappo) * single_width_ratio;
 				ch = (m->w.height - 2 * target_gappo) * single_height_ratio;
 				target_geom.x = m->w.x + (m->w.width - cw) / 2;
@@ -673,8 +672,7 @@ void grid(Monitor *m) {
 		wl_list_for_each(c, &server.clients, link) {
 			if (c->mon != m)
 				continue;
-			if (VISIBLEON(c, m) && !c->isunglobal &&
-				ISFAKETILED(c)) {
+			if (VISIBLEON(c, m) && !c->isunglobal && ISFAKETILED(c)) {
 				if (i < 2)
 					col_pers[i] =
 						(c->grid_col_per > 0.0f) ? c->grid_col_per : 1.0f;
@@ -691,8 +689,7 @@ void grid(Monitor *m) {
 		wl_list_for_each(c, &server.clients, link) {
 			if (c->mon != m)
 				continue;
-			if (VISIBLEON(c, m) && !c->isunglobal &&
-				ISFAKETILED(c)) {
+			if (VISIBLEON(c, m) && !c->isunglobal && ISFAKETILED(c)) {
 				c->grid_col_idx = i;
 				c->grid_row_idx = 0;
 				c->grid_col_per = col_pers[i];
@@ -745,8 +742,7 @@ void grid(Monitor *m) {
 	wl_list_for_each(c, &server.clients, link) {
 		if (c->mon != m)
 			continue;
-		if (VISIBLEON(c, m) && !c->isunglobal &&
-			ISFAKETILED(c)) {
+		if (VISIBLEON(c, m) && !c->isunglobal && ISFAKETILED(c)) {
 			int32_t c_idx = i % cols;
 			int32_t r_idx = i / cols;
 			if (r_idx == 0)
@@ -773,8 +769,7 @@ void grid(Monitor *m) {
 	wl_list_for_each(c, &server.clients, link) {
 		if (c->mon != m)
 			continue;
-		if (VISIBLEON(c, m) && !c->isunglobal &&
-			ISFAKETILED(c)) {
+		if (VISIBLEON(c, m) && !c->isunglobal && ISFAKETILED(c)) {
 			int32_t c_idx = i % cols;
 			int32_t r_idx = i / cols;
 

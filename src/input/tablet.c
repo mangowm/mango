@@ -283,8 +283,8 @@ void tablet_tool_motion(struct TabletTool *tool, bool change_x, bool change_y,
 		if (surface) {
 			wl_list_for_each(tablet_pad, &server.tablet_pads, link) {
 				if (tablet_pad->tablet && tablet_pad->tablet == tablet)
-					mango_tablet_pad_notify_enter(
-						tablet_pad->pad_v2, tablet->tablet_v2, surface);
+					mango_tablet_pad_notify_enter(tablet_pad->pad_v2,
+												  tablet->tablet_v2, surface);
 			}
 			entered = mango_tablet_tool_notify_proximity_in(
 				tool->tool_v2, tablet->tablet_v2, surface);
@@ -379,7 +379,8 @@ void handle_tablet_tool_axis(struct wl_listener *listener, void *data) {
 		tool->tilt_y = event->tilt_y;
 	if (event->updated_axes &
 		(WLR_TABLET_TOOL_AXIS_TILT_X | WLR_TABLET_TOOL_AXIS_TILT_Y)) {
-		mango_tablet_tool_notify_tilt(tool->tool_v2, tool->tilt_x, tool->tilt_y);
+		mango_tablet_tool_notify_tilt(tool->tool_v2, tool->tilt_x,
+									  tool->tilt_y);
 	}
 	if (event->updated_axes & WLR_TABLET_TOOL_AXIS_ROTATION)
 		mango_tablet_tool_notify_rotation(tool->tool_v2, event->rotation);

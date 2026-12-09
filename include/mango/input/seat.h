@@ -2,11 +2,11 @@
 #define __INPUT_SEAT_H__
 
 #include "mango/common/types.h"
-#include <stddef.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-#include <wayland-server-protocol.h>
 #include <wayland-protocols/tablet-v2-enum.h>
+#include <wayland-server-protocol.h>
 
 struct wlr_seat_client;
 
@@ -38,8 +38,7 @@ void mango_seat_keyboard_notify_enter(
 	const struct wlr_keyboard_modifiers *modifiers);
 void mango_seat_keyboard_enter(struct wlr_seat *seat,
 							   struct wlr_surface *surface,
-							   const uint32_t keycodes[],
-							   size_t num_keycodes,
+							   const uint32_t keycodes[], size_t num_keycodes,
 							   const struct wlr_keyboard_modifiers *modifiers);
 void mango_seat_keyboard_notify_key(struct wlr_seat *seat, uint32_t time_msec,
 									uint32_t key, uint32_t state);
@@ -62,8 +61,7 @@ void mango_seat_touch_notify_cancel(struct wlr_seat *seat,
 									struct wlr_seat_client *seat_client);
 void mango_seat_touch_notify_frame(struct wlr_seat *seat);
 void mango_seat_touch_notify_clear_focus(struct wlr_seat *seat,
-										 uint32_t time_msec,
-										 int32_t touch_id);
+										 uint32_t time_msec, int32_t touch_id);
 
 bool mango_tablet_tool_notify_proximity_in(
 	struct wlr_tablet_v2_tablet_tool *tool, struct wlr_tablet_v2_tablet *tablet,
@@ -86,18 +84,18 @@ void mango_tablet_tool_notify_slider(struct wlr_tablet_v2_tablet_tool *tool,
 									 double position);
 void mango_tablet_tool_notify_wheel(struct wlr_tablet_v2_tablet_tool *tool,
 									double degrees, int32_t clicks);
-void mango_tablet_tool_notify_button(
-	struct wlr_tablet_v2_tablet_tool *tool, uint32_t button,
-	enum zwp_tablet_pad_v2_button_state state);
+void mango_tablet_tool_notify_button(struct wlr_tablet_v2_tablet_tool *tool,
+									 uint32_t button,
+									 enum zwp_tablet_pad_v2_button_state state);
 
-uint32_t mango_tablet_pad_notify_enter(
-	struct wlr_tablet_v2_tablet_pad *pad, struct wlr_tablet_v2_tablet *tablet,
-	struct wlr_surface *surface);
+uint32_t mango_tablet_pad_notify_enter(struct wlr_tablet_v2_tablet_pad *pad,
+									   struct wlr_tablet_v2_tablet *tablet,
+									   struct wlr_surface *surface);
 uint32_t mango_tablet_pad_notify_leave(struct wlr_tablet_v2_tablet_pad *pad,
 									   struct wlr_surface *surface);
-void mango_tablet_pad_notify_button(
-	struct wlr_tablet_v2_tablet_pad *pad, size_t button, uint32_t time,
-	enum zwp_tablet_pad_v2_button_state state);
+void mango_tablet_pad_notify_button(struct wlr_tablet_v2_tablet_pad *pad,
+									size_t button, uint32_t time,
+									enum zwp_tablet_pad_v2_button_state state);
 void mango_tablet_pad_notify_strip(struct wlr_tablet_v2_tablet_pad *pad,
 								   uint32_t strip, double position, bool finger,
 								   uint32_t time);

@@ -1,6 +1,6 @@
 #include "mango/input/seat.h"
-#include "mango/workspace_overview/workspace_overview_internal.h"
 #include "mango/overview/overview.h"
+#include "mango/workspace_overview/workspace_overview_internal.h"
 
 struct wsov_state *wsov_current;
 

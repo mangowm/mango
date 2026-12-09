@@ -606,8 +606,7 @@ struct wsov_live_clip_data {
 
 static bool wsov_live_box_inside_monitor(int x, int y, int width, int height) {
 	return wsov.mon && x >= 0 && y >= 0 && width > 0 && height > 0 &&
-		   x + width <= wsov.mon->m.width &&
-		   y + height <= wsov.mon->m.height;
+		   x + width <= wsov.mon->m.width && y + height <= wsov.mon->m.height;
 }
 
 static void wsov_update_live_buffer(struct wlr_scene_buffer *buffer, int x,
@@ -633,11 +632,9 @@ static void wsov_update_live_buffer(struct wlr_scene_buffer *buffer, int x,
 		}
 	}
 
-	bool move_first =
-		wsov_live_box_inside_monitor(x, y, old_width, old_height);
-	bool resize_first =
-		wsov_live_box_inside_monitor(buffer->node.x, buffer->node.y, width,
-									 height);
+	bool move_first = wsov_live_box_inside_monitor(x, y, old_width, old_height);
+	bool resize_first = wsov_live_box_inside_monitor(
+		buffer->node.x, buffer->node.y, width, height);
 
 	if (!buffer->node.enabled) {
 		wlr_scene_node_set_position(&buffer->node, x, y);
@@ -780,10 +777,10 @@ static void wsov_sync_live_surface_opacity(struct wsov_live_surface *entry) {
 	entry->opacity_dirty = false;
 }
 
-static void wsov_layout_live_client_shield(struct wsov_cell *cell,
-										   Client *client,
-										   const struct wlr_box *content_clip,
-										   const struct wlr_box *overflow_clip) {
+static void
+wsov_layout_live_client_shield(struct wsov_cell *cell, Client *client,
+							   const struct wlr_box *content_clip,
+							   const struct wlr_box *overflow_clip) {
 	if (!cell || !client || !content_clip || !overflow_clip)
 		return;
 
@@ -1130,10 +1127,9 @@ void wsov_layout_drag_live_projection(void) {
 								 &monitor_clip, true);
 	}
 	if (wsov.drag_group_bar) {
-		wlr_scene_node_set_position(&wsov.drag_group_bar->node,
-									wsov.drag_preview_x,
-									wsov.drag_preview_y -
-										wsov.drag_group_bar_height);
+		wlr_scene_node_set_position(
+			&wsov.drag_group_bar->node, wsov.drag_preview_x,
+			wsov.drag_preview_y - wsov.drag_group_bar_height);
 		wlr_scene_node_raise_to_top(&wsov.drag_group_bar->node);
 	}
 }

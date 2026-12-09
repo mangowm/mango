@@ -1227,8 +1227,8 @@ void handle_cursor_hold_begin(struct wl_listener *listener, void *data) {
 	keyboard_cancel_pending_release_bind();
 
 	// Forward hold begin event to client
-	mango_pointer_gestures_send_hold_begin(
-		server.pointer_gestures, server.seat, event->time_msec, event->fingers);
+	mango_pointer_gestures_send_hold_begin(server.pointer_gestures, server.seat,
+										   event->time_msec, event->fingers);
 }
 
 void handle_cursor_hold_end(struct wl_listener *listener, void *data) {

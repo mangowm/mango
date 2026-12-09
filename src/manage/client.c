@@ -1,6 +1,5 @@
 #include "mango/manage/client.h"
 #include "mango/animation/client.h"
-#include "mango/manage/drag_drop.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
 #include "mango/common/scene_node.h"
@@ -19,6 +18,7 @@
 #include "mango/layout/layout.h"
 #include "mango/layout/scroll.h"
 #include "mango/layout/tag_ratio.h"
+#include "mango/manage/drag_drop.h"
 #include "mango/manage/layer.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
@@ -2244,8 +2244,7 @@ void init_client_properties(Client *c) {
 	c->drag_card_tree = NULL;
 	c->drag_card_effects = NULL;
 	memset(&c->drag_card_geom, 0, sizeof(c->drag_card_geom));
-	memset(&c->drag_card_source_geom, 0,
-		   sizeof(c->drag_card_source_geom));
+	memset(&c->drag_card_source_geom, 0, sizeof(c->drag_card_source_geom));
 	wl_list_init(&c->drag_card_surfaces);
 	c->force_render = 0;
 	c->activation_bypass = 0;
@@ -3185,8 +3184,7 @@ void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 	if (!m || (arg->ui != (~0 & TAGMASK) && m->isoverview)) {
 		return;
 	}
-	if (m->is_ws_overview && arg->ui != UINT32_MAX &&
-		(arg->ui & TAG0_MASK))
+	if (m->is_ws_overview && arg->ui != UINT32_MAX && (arg->ui & TAG0_MASK))
 		return;
 
 	if (arg->ui == 0) {

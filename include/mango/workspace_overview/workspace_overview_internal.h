@@ -437,8 +437,7 @@ void wsov_capture_bar_rect(struct wsov_bar_item *item,
 						   struct wlr_scene_rect *rect);
 void wsov_capture_bar_buffer(struct wsov_bar_item *item,
 							 struct wlr_scene_buffer *node);
-void wsov_capture_bar_item(MangoBarDecoration *bar,
-						   struct wsov_bar_item *item);
+void wsov_capture_bar_item(MangoBarDecoration *bar, struct wsov_bar_item *item);
 void wsov_capture_bar(struct wsov_cell *cell, MangoBarDecoration *bar);
 void wsov_clear_cell_bars(struct wsov_cell *cell);
 void wsov_draw_group_bar_for_capture(Client *c);
