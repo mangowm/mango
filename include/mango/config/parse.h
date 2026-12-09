@@ -160,6 +160,7 @@ typedef struct {
 	int32_t isfloating;
 	int32_t stayfocused;
 	int32_t isfullscreen;
+	int32_t ismaximizescreen;
 	int32_t isfakefullscreen;
 	float scroller_proportion;
 	int32_t animation_type_open;
