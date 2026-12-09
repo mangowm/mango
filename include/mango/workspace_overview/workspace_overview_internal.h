@@ -75,6 +75,7 @@ struct wsov_live_surface {
 	struct wlr_scene_surface *scene_surface;
 	int sx;
 	int sy;
+	bool opacity_dirty;
 	uint64_t effect_frame_serial;
 	struct wl_listener commit;
 	struct wl_listener destroy;
