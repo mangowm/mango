@@ -28,6 +28,7 @@ window_rule_once=Parameter:Values,Parameter:Values,app_id:Values,title:Values
 | `is_floating` | integer | `0` / `1` | Force floating state |
 | `stay_focused` | integer | `0` / `1` | Prevent new windows and XDG/XWayland activation requests from stealing focus while this window remains visible |
 | `is_fullscreen` | integer | `0` / `1` | Force fullscreen state |
+| `is_maximized` | integer | `0` / `1` | Force maximized state; fullscreen takes precedence |
 | `is_fake_fullscreen` | integer | `0` / `1` | Force fake-fullscreen state (window stays constrained) |
 | `fake_fullscreen_request` | integer | `0` / `1` | Convert this window's fullscreen requests into fake fullscreen (window keeps its geometry) |
 | `is_global` | integer | `0` / `1` | Open as global window (sticky across tags) |

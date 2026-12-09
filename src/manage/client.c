@@ -1605,6 +1605,7 @@ void apply_fixed_rule_properties(Client *c, const ConfigWinRule *r) {
 void apply_runtime_rule_properties(Client *c, const ConfigWinRule *r) {
 	APPLY_INT_PROP(c, r, isfloating);
 	APPLY_INT_PROP(c, r, isfullscreen);
+	APPLY_INT_PROP(c, r, ismaximizescreen);
 	APPLY_INT_PROP(c, r, isfakefullscreen);
 	APPLY_INT_PROP(c, r, isnamedscratchpad);
 	APPLY_INT_PROP(c, r, isglobal);
@@ -1842,6 +1843,7 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 
 	int32_t fullscreen_state_backup =
 		c->isfullscreen || client_wants_fullscreen(c);
+	int32_t maximized_state_backup = c->ismaximizescreen;
 
 	bool stay_focused_blocked = client_stay_focused_blocks(c);
 	bool should_init_get_focus =
@@ -1872,6 +1874,10 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 	}
 
 	client_set_fullscreen(c, fullscreen_state_backup, true);
+
+	if (!fullscreen_state_backup && maximized_state_backup) {
+		client_set_maximize_screen(c, 1, true);
+	}
 
 	if (c->isfakefullscreen) {
 		client_set_fake_fullscreen(c, 1);
@@ -3721,6 +3727,11 @@ void client_set_maximize_screen(Client *c, int32_t maximizescreen,
 void reset_maximizescreen_size(Client *c) {
 	struct wlr_box geom;
 	int32_t gappoh, gappov;
+
+	/* Scroller positions maximized clients together with their stack. Resetting
+	 * them here would overwrite that geometry before the layout runs. */
+	if (!c || !c->mon || is_scroller_layout(c->mon))
+		return;
 
 	maximize_screen_gaps(c, &gappoh, &gappov);
 

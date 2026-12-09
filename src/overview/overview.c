@@ -15,8 +15,8 @@
 #include <wlr/util/edges.h>
 
 bool mango_overview_blocks_client_input_on(const Monitor *m) {
-	return m && (m->overview_input_blocked || m->isoverview ||
-				 m->is_ws_overview);
+	return m &&
+		   (m->overview_input_blocked || m->isoverview || m->is_ws_overview);
 }
 
 void mango_overview_input_barrier_begin(Monitor *m) {
@@ -326,8 +326,7 @@ void overview_backup_surface(Client *c) {
 	wlr_surface_for_each_surface(client_surface(c), overview_card_surface_add,
 								 c);
 	c->overview_card_shield =
-		wlr_scene_rect_create(c->ov_card_tree, 0, 0,
-							  (float[4]){0, 0, 0, 0xff});
+		wlr_scene_rect_create(c->ov_card_tree, 0, 0, (float[4]){0, 0, 0, 0xff});
 	if (!c->overview_card_shield) {
 		overview_destroy_card(c);
 		return;
