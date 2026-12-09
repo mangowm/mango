@@ -1578,6 +1578,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->isfloating = -1;
 		rule->stayfocused = -1;
 		rule->isfullscreen = -1;
+		rule->ismaximizescreen = -1;
 		rule->isfakefullscreen = -1;
 		rule->no_border = -1;
 		rule->no_shadow = -1;
@@ -1742,6 +1743,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 					rule->scroller_proportion = atof(val);
 				} else if (strcmp(key, "is_fullscreen") == 0) {
 					rule->isfullscreen = atoi(val);
+				} else if (strcmp(key, "is_maximized") == 0) {
+					rule->ismaximizescreen = atoi(val);
 				} else if (strcmp(key, "is_fake_fullscreen") == 0) {
 					rule->isfakefullscreen = atoi(val);
 				} else if (strcmp(key, "global_key_binding") == 0) {
