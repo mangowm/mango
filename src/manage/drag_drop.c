@@ -13,8 +13,8 @@
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/workspace_overview/client_effects.h"
-#include "mango/workspace_overview/workspace_overview_internal.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include "mango/workspace_overview/workspace_overview_internal.h"
 #include <limits.h>
 #include <math.h>
 #include <scenefx/types/wlr_scene.h>
@@ -37,16 +37,16 @@ struct client_drag_card_surface {
 	struct wl_listener frame_done;
 };
 
-static void
-client_drag_card_surface_commit(struct wl_listener *listener, void *data) {
+static void client_drag_card_surface_commit(struct wl_listener *listener,
+											void *data) {
 	struct client_drag_card_surface *entry =
 		wl_container_of(listener, entry, commit);
 	if (entry->client && entry->client->drag_card_tree)
 		client_drag_card_layout(entry->client);
 }
 
-static void
-client_drag_card_surface_destroy(struct wl_listener *listener, void *data) {
+static void client_drag_card_surface_destroy(struct wl_listener *listener,
+											 void *data) {
 	struct client_drag_card_surface *entry =
 		wl_container_of(listener, entry, destroy);
 	wl_list_remove(&entry->commit.link);
@@ -56,8 +56,8 @@ client_drag_card_surface_destroy(struct wl_listener *listener, void *data) {
 	free(entry);
 }
 
-static void
-client_drag_card_surface_frame_done(struct wl_listener *listener, void *data) {
+static void client_drag_card_surface_frame_done(struct wl_listener *listener,
+												void *data) {
 	struct client_drag_card_surface *entry =
 		wl_container_of(listener, entry, frame_done);
 	struct wlr_scene_frame_done_event *event = data;
@@ -82,8 +82,7 @@ static void client_drag_card_surface_add(struct wlr_surface *surface, int sx,
 	entry->sy = sy;
 	entry->destroy.notify = client_drag_card_surface_destroy;
 	wl_signal_add(&surface->events.destroy, &entry->destroy);
-	entry->scene_surface =
-		wlr_scene_surface_create(c->drag_card_tree, surface);
+	entry->scene_surface = wlr_scene_surface_create(c->drag_card_tree, surface);
 	if (!entry->scene_surface) {
 		wl_list_remove(&entry->destroy.link);
 		free(entry);
@@ -325,7 +324,8 @@ void client_drag_card_layout(Client *c) {
 		wsov_live_effects_apply_surface(c->drag_card_effects, buffer,
 										effect_scale);
 		wlr_scene_buffer_set_opacity(
-			buffer, CLAMP_FLOAT(c->opacity_animation.current_opacity, 0.0, 1.0));
+			buffer,
+			CLAMP_FLOAT(c->opacity_animation.current_opacity, 0.0, 1.0));
 	}
 
 	if (server.active_capture_count > 0 && c->shield_when_capture) {
@@ -339,9 +339,7 @@ void client_drag_card_layout(Client *c) {
 	}
 }
 
-bool client_drag_card_active(const Client *c) {
-	return c && c->drag_card_tree;
-}
+bool client_drag_card_active(const Client *c) { return c && c->drag_card_tree; }
 
 bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 	if (!c || !geometry || c->drag_card_tree || !client_surface(c) ||
@@ -358,7 +356,8 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 		wlr_scene_node_destroy(&tree->node);
 		return false;
 	}
-	/* The pointer grab owns input; the visual card must not shadow drop targets. */
+	/* The pointer grab owns input; the visual card must not shadow drop
+	 * targets. */
 	node_data->ignore_hit = true;
 	c->drag_card_tree = tree;
 	c->drag_card_source_geom = c->geom;
@@ -444,7 +443,8 @@ static Client *client_drag_group_bar_target_at(double x, double y,
 		if (ignore->group_bar) {
 			bar_hit = mango_scene_node_get_ignore_hit(
 				&ignore->group_bar->scene->node);
-			mango_scene_node_set_ignore_hit(&ignore->group_bar->scene->node, true);
+			mango_scene_node_set_ignore_hit(&ignore->group_bar->scene->node,
+											true);
 		}
 	}
 
@@ -512,8 +512,9 @@ void client_drag_motion(Client *c, double x, double y, bool wsov_drop_target) {
 			closest = target;
 	}
 
-	if (wsov_drop_target || (c->drag_card_tree && c->drag_card_tree->node.parent ==
-												 server.layers[LyrSpecialOverlay]))
+	if (wsov_drop_target ||
+		(c->drag_card_tree &&
+		 c->drag_card_tree->node.parent == server.layers[LyrSpecialOverlay]))
 		workspace_overview_handle_normal_drag_motion(x, y);
 
 	if (!wsov_drop_target && closest && server.drop_client &&
@@ -600,9 +601,8 @@ void client_drag_motion_wsov(double x, double y) {
 			drop_monitor ? drop_monitor->workspace_overview : NULL;
 		bool target_normal = drop_monitor && drop_monitor != wsov.mon &&
 							 !workspace_overview_is_active_on(drop_monitor);
-		bool target_active =
-			drop_state && drop_state != wsov_current &&
-			workspace_overview_is_active_on(drop_monitor);
+		bool target_active = drop_state && drop_state != wsov_current &&
+							 workspace_overview_is_active_on(drop_monitor);
 		bool on_target_root = wsov.drag_tree->node.parent != wsov.root;
 		if (target_normal) {
 			cross_drag = wsov_position_drag_on_scene(x, y);

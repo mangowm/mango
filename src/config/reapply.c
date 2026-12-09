@@ -133,8 +133,10 @@ void reapply_property(void) {
 
 			const char *appid = client_get_appid(c);
 			const char *title = client_get_title(c);
-			if (!appid) appid = "broken";
-			if (!title) title = "broken";
+			if (!appid)
+				appid = "broken";
+			if (!title)
+				title = "broken";
 
 			reset_fixed_rule_properties(c);
 			for (int32_t i = 0; i < config.window_rules_count; i++) {

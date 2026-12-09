@@ -134,10 +134,11 @@ bool is_horizontal_right_stack_layout(Monitor *m) {
 int32_t is_special_animation_rule(Client *c) {
 	if (is_scroller_layout(c->mon) && !c->isfloating) {
 		return DOWN;
-	/* A newly mapped client is not counted until monitor state is refreshed.
-	 * When no other tiled client is visible, zero still means this opening
-	 * client will be the sole tiled window. Requiring exactly one selects the
-	 * generic direction and causes the first frame to start from the side. */
+		/* A newly mapped client is not counted until monitor state is
+		 * refreshed. When no other tiled client is visible, zero still means
+		 * this opening client will be the sole tiled window. Requiring exactly
+		 * one selects the generic direction and causes the first frame to start
+		 * from the side. */
 	} else if (c->mon->visible_tiling_clients <= 1 && !c->isfloating) {
 		return DOWN;
 	} else if (c->mon->visible_tiling_clients == 2 && !c->isfloating &&
@@ -490,9 +491,8 @@ void client_draw_group_bar(Client *c, struct ivec2 offsets) {
 	int32_t left_over = offsets.x;		  // left
 	int32_t right_over = offsets.width;	  // right
 
-	bool in_drag_card =
-		c->drag_card_tree &&
-		c->group_bar->scene->node.parent == c->drag_card_tree;
+	bool in_drag_card = c->drag_card_tree &&
+						c->group_bar->scene->node.parent == c->drag_card_tree;
 	if (in_drag_card) {
 		tab_x = 0;
 		tab_y = -(int32_t)config.group_bar_height;
@@ -1092,9 +1092,9 @@ static void client_set_surface_clip(Client *c, const struct wlr_box *clip) {
 }
 
 static bool client_clip_surface_to_monitor(Client *c, struct wlr_box *clip) {
-	bool needs_monitor_clip =
-		c->animation.running || c->animation.tagining ||
-		c->animation.tagouting || !client_is_ignore_output_clip(c);
+	bool needs_monitor_clip = c->animation.running || c->animation.tagining ||
+							  c->animation.tagouting ||
+							  !client_is_ignore_output_clip(c);
 	if (!needs_monitor_clip)
 		return true;
 
@@ -1302,11 +1302,11 @@ void client_set_clip(Client *c, float factor) {
 		/*
 		 * Clipping applies to both the animated and committed sizes, so compare
 		 * the integer dimensions directly. This keeps slide and fade animations
-		 * out of the buffer scaling path without a resolution-dependent epsilon.
+		 * out of the buffer scaling path without a resolution-dependent
+		 * epsilon.
 		 */
-		buffer_data.should_scale =
-			clip_box.width > actual_surface_width ||
-			clip_box.height > actual_surface_height;
+		buffer_data.should_scale = clip_box.width > actual_surface_width ||
+								   clip_box.height > actual_surface_height;
 	}
 
 	if (buffer_data.should_scale && !client_is_x11(c))
@@ -1961,7 +1961,7 @@ void client_set_unfocused_opacity_animation(Client *c) {
 }
 void client_set_focused_opacity_animation(Client *c) {
 	wlr_scene_node_lower_to_bottom(&c->border->node);
-	if(c->shadow) {
+	if (c->shadow) {
 		wlr_scene_node_lower_to_bottom(&c->shadow->node);
 	}
 

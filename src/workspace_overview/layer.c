@@ -114,7 +114,7 @@ void wsov_layer_preview_add(struct wsov_cell *cell,
 	struct wlr_fbox src_box = source->src_box;
 	if (wlr_fbox_empty(&src_box))
 		src_box = (struct wlr_fbox){0, 0, source->buffer->width,
-								   source->buffer->height};
+									source->buffer->height};
 	if (!client_source_box_clamp(&src_box, source->buffer->width,
 								 source->buffer->height)) {
 		wlr_scene_node_destroy(&node->node);
@@ -129,9 +129,8 @@ void wsov_layer_preview_add(struct wsov_cell *cell,
 	wlr_scene_buffer_set_color_encoding(node, source->color_encoding);
 	wlr_scene_buffer_set_color_range(node, source->color_range);
 	wlr_scene_node_place_below(&node->node, &cell->contents->node);
-	struct wlr_scene_rect *shield =
-		wlr_scene_rect_create(node->node.parent, 0, 0,
-							  (float[4]){0, 0, 0, 0xff});
+	struct wlr_scene_rect *shield = wlr_scene_rect_create(
+		node->node.parent, 0, 0, (float[4]){0, 0, 0, 0xff});
 	if (!shield) {
 		wlr_scene_node_destroy(&node->node);
 		return;

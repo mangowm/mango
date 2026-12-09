@@ -172,10 +172,8 @@ static void wsov_live_effects_update_impl(struct wsov_live_effects *effects,
 			int border = MANGO_MAX(0, (int)lround(client->bw * scale));
 			int bwoffset =
 				border > 0 && check_hit_no_border(client) ? border : 0;
-			int content_width =
-				MANGO_MAX(1, window_box->width - 2 * border);
-			int content_height =
-				MANGO_MAX(1, window_box->height - 2 * border);
+			int content_width = MANGO_MAX(1, window_box->width - 2 * border);
+			int content_height = MANGO_MAX(1, window_box->height - 2 * border);
 			int delta =
 				(int)lround(config.shadows_size * scale) + border - bwoffset;
 			struct wlr_box shadow_box = {
