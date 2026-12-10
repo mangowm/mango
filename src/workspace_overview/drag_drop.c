@@ -825,11 +825,10 @@ void workspace_overview_handle_normal_drag_motion(double x, double y) {
 	Monitor *drop_monitor = monitor_at_point(x, y);
 	bool over_wsov = workspace_overview_is_active_on(drop_monitor);
 	if (c->drag_card_tree) {
-		struct wlr_scene_tree *root =
-			server.layers[over_wsov ? LyrSpecialOverlay : LyrOverlay];
+		struct wlr_scene_tree *root = server.layers[LyrSpecialOverlay];
 		if (root && c->drag_card_tree->node.parent != root)
 			wlr_scene_node_reparent(&c->drag_card_tree->node, root);
-		if (over_wsov)
+		if (root)
 			wlr_scene_node_raise_to_top(&c->drag_card_tree->node);
 	}
 	Monitor *m;
