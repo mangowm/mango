@@ -4052,6 +4052,9 @@ void client_replace(Client *c, Client *w, bool is_group_change_member,
 	if (w->group_bar && !is_group_change_member) {
 		wlr_scene_node_set_enabled(&w->group_bar->scene->node, false);
 	}
+	if (w->tab_bar) {
+		wlr_scene_node_set_enabled(&w->tab_bar->scene->node, false);
+	}
 
 	wlr_scene_node_set_enabled(&w->jump_label_node->scene->node, false);
 
