@@ -252,7 +252,7 @@ int32_t focus_direction(const Arg *arg) {
 		return 0;
 
 	Client *sel = server.selected_monitor->sel;
-	if (!config.focus_cross_monitor &&
+	if (!config.focus_cross_monitor && !server.selected_monitor->isoverview &&
 		is_monocle_layout(server.selected_monitor) && sel && !sel->isfloating &&
 		(arg->i == LEFT || arg->i == RIGHT)) {
 		Client *tab_target = tab_get_adjacent_member(sel, arg->i == RIGHT);
