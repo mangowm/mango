@@ -2425,12 +2425,12 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 				!overview_client_on_current_tags(c, only_current, current_tags))
 				continue;
 			c->animation.overining = true;
-			if (!m->is_jump_mode && !m->ov_normal_mode)
-				/* Tab layout: skip view arrangement first; set it when the
-				 * unified rearrange runs after entering. */
+			if (!m->ov_normal_mode)
+				/* Overview modes: finish the entry animation in the unified
+				 * rearrange after entering. */
 				c->animation.overview_enter_anim_set = true;
 			else
-				/* Other modes: set zoom during view arrangement. */
+				/* Hot-area entry: set zoom during view arrangement. */
 				c->animation.overview_enter_anim_set = false;
 			overview_backup(c);
 		}
@@ -2450,8 +2450,8 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 
 	client_view_on_monitor(&(Arg){.ui = target}, false, m, true);
 
-	/* Tab layout: rearrange after entering. */
-	if (enter && !m->is_jump_mode && !m->ov_normal_mode) {
+	/* Finish the entry animation in one place for every overview mode. */
+	if (enter && !m->ov_normal_mode) {
 
 		Client *cc = NULL;
 		wl_list_for_each(cc, &server.clients, link) {
@@ -2505,16 +2505,10 @@ int32_t toggle_jump(const Arg *arg) {
 	if (server.selected_monitor->is_ws_overview)
 		return 0;
 
-	if (!server.selected_monitor->isoverview) {
+	if (!server.selected_monitor->isoverview)
 		begin_jump_mode(server.selected_monitor);
-		toggle_overview(arg);
-		return 0;
-	}
 
-	if (server.selected_monitor->isoverview) {
-		toggle_overview(arg);
-	}
-
+	toggle_overview(arg);
 	return 0;
 }
 

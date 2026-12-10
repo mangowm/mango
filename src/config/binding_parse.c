@@ -603,6 +603,7 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		func = leave_workspace_overview;
 	} else if (strcmp(func_name, "togglejump") == 0) {
 		func = toggle_jump;
+		(*arg).i = atoi(arg_value) == 1;
 	} else if (strcmp(func_name, "set_proportion") == 0) {
 		func = set_proportion;
 		(*arg).f = atof(arg_value);
