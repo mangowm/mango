@@ -2569,7 +2569,7 @@ static void client_tag_states_update(Client *old, Client *new, bool replace) {
 	}
 	if (replace && scroller_changed && old->mon)
 		scroller_sync_current(old->mon);
-	if (!replace && tab_changed && old->mon)
+	if (tab_changed && old->mon)
 		tab_sync_current(old->mon);
 }
 
