@@ -127,6 +127,7 @@ focus_direction_only_zone_overlap = 1
 focus_cross_tag = 0
 enable_floating_snap = 0
 snap_distance = 30
+single_z_stack = 0
 float_full_to_top = 0
 cursor_size = 24
 drag_tile_to_tile = 1
