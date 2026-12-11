@@ -234,9 +234,9 @@ int32_t exchange_stack_client(const Arg *arg) {
 	if (!c || c->isfloating || c->isfullscreen || c->ismaximizescreen)
 		return 0;
 	if (arg->i == NEXT) {
-		tc = get_next_stack_client(c, false);
+		tc = get_next_stack_client(c, false, false);
 	} else {
-		tc = get_next_stack_client(c, true);
+		tc = get_next_stack_client(c, true, false);
 	}
 	if (tc)
 		client_exchange(c, tc);
@@ -539,11 +539,8 @@ int32_t focus_stack(const Arg *arg) {
 
 	if (!sel)
 		return 0;
-	if (arg->i == NEXT) {
-		tc = get_next_stack_client(sel, false);
-	} else {
-		tc = get_next_stack_client(sel, true);
-	}
+
+	tc = get_next_stack_client(sel, arg->i != NEXT, arg->i2);
 
 	if (!tc)
 		return 0;
@@ -574,8 +571,8 @@ int32_t over_circle(const Arg *arg) {
 		!server.selected_monitor->is_jump_mode &&
 		!server.selected_monitor->ov_normal_mode && sel) {
 		server.selected_monitor->ov_tab_layout = 1;
-		Client *tc = next ? get_next_stack_client(sel, false)
-						  : get_next_stack_client(sel, true);
+		Client *tc = next ? get_next_stack_client(sel, false, false)
+						  : get_next_stack_client(sel, true, false);
 		if (!tc)
 			return 0;
 
