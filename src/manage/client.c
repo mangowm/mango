@@ -1557,6 +1557,7 @@ void reset_fixed_rule_properties(Client *c) {
 	c->activation_bypass = 0;
 	c->no_blur = 0;
 	c->allow_shortcuts_inhibit = SHORTCUTS_INHIBIT_ENABLE;
+	c->fakefullscreenrequest = 0;
 	c->focused_opacity = config.focused_opacity;
 	c->unfocused_opacity = config.unfocused_opacity;
 	c->animation_type_open = ANIM_TYPE_UNSET;
@@ -1592,6 +1593,7 @@ void apply_fixed_rule_properties(Client *c, const ConfigWinRule *r) {
 	APPLY_INT_PROP(c, r, activation_bypass);
 	APPLY_INT_PROP(c, r, no_blur);
 	APPLY_INT_PROP(c, r, allow_shortcuts_inhibit);
+	APPLY_INT_PROP(c, r, fakefullscreenrequest);
 
 	APPLY_FLOAT_PROP(c, r, focused_opacity);
 	APPLY_FLOAT_PROP(c, r, unfocused_opacity);
@@ -2192,6 +2194,7 @@ void init_client_properties(Client *c) {
 	c->isfloating = 0;
 	c->stayfocused = 0;
 	c->isfakefullscreen = 0;
+	c->fakefullscreenrequest = 0;
 	c->no_animation = 0;
 	c->isopensilent = 0;
 	c->istagsilent = 0;
@@ -2858,8 +2861,14 @@ void handle_client_request_fullscreen(struct wl_listener *listener,
 	if (!c || c->iskilling || client_is_parked(c))
 		return;
 
+	bool wants_fullscreen = client_wants_fullscreen(c);
+	if (c->fakefullscreenrequest) {
+		client_set_fake_fullscreen(c, wants_fullscreen);
+		return;
+	}
+
 	client_move_to_requested_fullscreen_output(c);
-	client_set_fullscreen(c, client_wants_fullscreen(c), true);
+	client_set_fullscreen(c, wants_fullscreen, true);
 }
 
 void handle_client_request_maximize(struct wl_listener *listener, void *data) {
