@@ -416,6 +416,8 @@ void client_active(Client *c);
 void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 							bool changefocus);
 void client_switch_view(const Arg *arg, bool want_animation);
+#define VIEW_OVERVIEW_MASK 0x4f56u
+void dynamic_tag_attach_clients(Monitor *m, uint32_t tags);
 void tag_client(const Arg *arg, Client *target_client);
 void show_hide_client(Client *c);
 void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus);

@@ -367,6 +367,8 @@ void switcher_commit_client(Client *tc) {
 	switcher_close();
 	if (!switcher_client_eligible(tc))
 		return;
+	if (config.dynamic_tag && tc->mon != server.selected_monitor)
+		set_selected_monitor(tc->mon);
 	if (!VISIBLEON(tc, tc->mon))
 		client_view_on_monitor(&(Arg){.ui = get_tags_first_tag(tc->tags)}, true,
 							   tc->mon, true);

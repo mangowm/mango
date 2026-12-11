@@ -526,6 +526,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 				(a->dir == ALLDIR || adir == a->dir) &&
 				a->func) { // Wheel direction matches and a handler exists
 
+				if (!dispatch_allowed(a->func))
+					return;
 				keyboard_cancel_pending_release_bind();
 				if (event->time_msec - server.axis_apply_time >
 						config.axis_bind_apply_timeout ||
@@ -1835,6 +1837,8 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 				 (strcmp(server.key_mode.mode, m->mode) == 0)) &&
 				CLEANMASK(mods) == CLEANMASK(m->mod) &&
 				event->button == m->button && m->func) {
+				if (!dispatch_allowed(m->func))
+					return true;
 				m->func(&m->arg);
 				if (server.cursor_mode == CurMove ||
 					server.cursor_mode == CurResize)

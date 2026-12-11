@@ -964,7 +964,10 @@ void handle_command(int client_fd, const char *cmd_raw) {
 										"{\"error\":\"no client found\"}\n");
 		}
 
-		if (func) {
+		if (func && !dispatch_allowed(func)) {
+			send_static_json(client_fd,
+							 "{\"error\":\"disabled by dynamic_tag\"}\n");
+		} else if (func) {
 			func(&arg);
 			send_static_json(client_fd, "{\"success\":true}\n");
 		} else {

@@ -26,6 +26,8 @@ void handle_switch_toggle(struct wl_listener *listener, void *data) {
 			 (strcmp(server.key_mode.mode, s->mode) == 0)) &&
 			event->switch_type == s->switch_action.type &&
 			event->switch_state == s->switch_action.state && s->func) {
+			if (!dispatch_allowed(s->func))
+				return;
 			s->func(&s->arg);
 			return;
 		}

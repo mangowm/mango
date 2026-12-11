@@ -1671,6 +1671,8 @@ void client_reset_mon_tags(Client *c, Monitor *mon, uint32_t newtags) {
 	} else if (newtags) {
 		uint32_t masked =
 			(newtags & TAG0_MASK) ? TAG0_MASK : (newtags & TAGMASK);
+		if (config.dynamic_tag && masked != TAG0_MASK)
+			masked = dynamic_tag_single_mask(masked);
 		c->tags = masked ? masked : mon->tagset[mon->seltags];
 	} else {
 		c->tags = mon->tagset[mon->seltags];
@@ -3253,11 +3255,21 @@ void client_active(Client *c) {
 	client_focus(c, 1);
 }
 
+static void dynamic_tag_warp_to_monitor(Monitor *m) {
+	Client *c = client_focus_top(m);
+	if (c)
+		pointer_warp_to_client(c);
+	else
+		pointer_warp_to_monitor(m);
+}
+
 void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 							bool changefocus) {
 	uint32_t i, tmptag;
+	Arg view = *arg;
+	bool overview_view = config.dynamic_tag && arg->ui2 == VIEW_OVERVIEW_MASK;
 
-	if (!m || (arg->ui != (~0 & TAGMASK) && m->isoverview)) {
+	if (!m || (!overview_view && arg->ui != (~0 & TAGMASK) && m->isoverview)) {
 		return;
 	}
 	if (m->is_ws_overview && arg->ui != UINT32_MAX && (arg->ui & TAG0_MASK))
@@ -3265,6 +3277,36 @@ void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 
 	if (arg->ui == 0) {
 		return;
+	}
+
+	if (config.dynamic_tag && !overview_view && (arg->ui & TAGMASK)) {
+		uint32_t requested = arg->ui & TAGMASK;
+		if (requested != dynamic_tag_single_mask(requested))
+			return;
+		view.ui = requested;
+		view.i = 0;
+		Monitor *owner = dynamic_tag_owner(view.ui, m);
+		if (owner) {
+			uint32_t owner_tags = owner->tagset[owner->seltags] & TAGMASK;
+			if (!(owner_tags & view.ui)) {
+				if (changefocus)
+					set_selected_monitor(owner);
+				client_view_on_monitor(&view, want_animation, owner,
+									   changefocus);
+				if (changefocus && owner != m)
+					dynamic_tag_warp_to_monitor(owner);
+				return;
+			}
+			if (changefocus) {
+				set_selected_monitor(owner);
+				client_focus(client_focus_top(owner), 1);
+				if (owner != m)
+					dynamic_tag_warp_to_monitor(owner);
+			}
+			printstatus(IPC_WATCH_ARRANGGE);
+			return;
+		}
+		arg = &view;
 	}
 
 	if (arg->ui == UINT32_MAX) {
@@ -3286,6 +3328,12 @@ void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 
 	if (arg->ui & (TAGMASK | TAG0_MASK)) {
 		m->tagset[m->seltags] = arg->ui & (TAGMASK | TAG0_MASK);
+		if (config.dynamic_tag && !overview_view && !(arg->ui & TAG0_MASK)) {
+			m->tagset[m->seltags] = dynamic_tag_single_mask(arg->ui);
+			dynamic_tag_assign(m, m->tagset[m->seltags]);
+		} else if (!config.dynamic_tag) {
+			dynamic_tag_clear_monitor(m);
+		}
 		tmptag = m->pertag->curtag;
 
 		if (arg->ui & TAG0_MASK)
@@ -3316,8 +3364,56 @@ toggleseltags:
 	printstatus(IPC_WATCH_ARRANGGE);
 }
 
+void dynamic_tag_attach_clients(Monitor *m, uint32_t tags) {
+	if (!config.dynamic_tag || !m)
+		return;
+	tags = dynamic_tag_single_mask(tags);
+	if (!tags)
+		return;
+
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) {
+		if (!c->mon || c->mon == m || c->iskilling || c->isglobal ||
+			c->isunglobal || c->is_in_scratchpad || c->isminimized ||
+			(c->tags & TAG0_MASK) || !(c->tags & tags) ||
+			client_is_unmanaged(c) || client_is_x11_popup(c))
+			continue;
+		client_set_monitor_adapted(c, m, c->tags, false);
+	}
+}
+
 void client_switch_view(const Arg *arg, bool want_animation) {
 	Monitor *m = NULL;
+	Arg view = *arg;
+
+	if (config.dynamic_tag && (arg->ui & TAGMASK)) {
+		uint32_t requested = arg->ui & TAGMASK;
+		if (requested != dynamic_tag_single_mask(requested))
+			return;
+		Monitor *owner = dynamic_tag_owner(requested, server.selected_monitor);
+		if (owner) {
+			bool changed_monitor = owner != server.selected_monitor;
+			set_selected_monitor(owner);
+			uint32_t owner_tags = owner->tagset[owner->seltags] & TAGMASK;
+			view.ui = requested;
+			view.i = 0;
+			if (owner_tags & requested) {
+				client_focus(client_focus_top(owner), 1);
+				if (changed_monitor)
+					dynamic_tag_warp_to_monitor(owner);
+				printstatus(IPC_WATCH_ARRANGGE);
+			} else {
+				client_view_on_monitor(&view, want_animation, owner, true);
+				if (changed_monitor)
+					dynamic_tag_warp_to_monitor(owner);
+			}
+			return;
+		}
+		view.ui = requested;
+		view.i = 0;
+		arg = &view;
+	}
+
 	if (arg->i) {
 		client_view_on_monitor(arg, want_animation, server.selected_monitor,
 							   true);
@@ -3338,8 +3434,19 @@ void tag_client(const Arg *arg, Client *target_client) {
 	if (target_client && (arg->ui & (TAGMASK | TAG0_MASK))) {
 
 		uint32_t old_tags = target_client->tags;
-		target_client->tags =
+		uint32_t new_tags =
 			(arg->ui & TAG0_MASK) ? TAG0_MASK : (arg->ui & TAGMASK);
+		if (config.dynamic_tag && new_tags != TAG0_MASK &&
+			new_tags != dynamic_tag_single_mask(new_tags))
+			return;
+		if (config.dynamic_tag && new_tags != TAG0_MASK) {
+			Monitor *owner = dynamic_tag_owner(new_tags, NULL);
+			Monitor *target_mon = owner ? owner : server.selected_monitor;
+			if (target_mon && target_mon != target_client->mon)
+				client_set_monitor_adapted(target_client, target_mon, new_tags,
+										   true);
+		}
+		target_client->tags = new_tags;
 		tags_changed = old_tags != target_client->tags;
 		client_reparent_group(target_client);
 		clear_fullscreen_for_incoming_tiled_client(target_client);

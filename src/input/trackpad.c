@@ -67,6 +67,7 @@ static bool gesture_binding_matches(const GestureBinding *g, uint32_t motion,
 			(strcmp(server.key_mode.mode, g->mode) == 0)) &&
 		   CLEANMASK(mods) == CLEANMASK(g->mod) &&
 		   fingers == g->fingers_count && g->func &&
+		   dispatch_allowed(g->func) &&
 		   (g->motion == ALLDIR || motion == g->motion);
 }
 

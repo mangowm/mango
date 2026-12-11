@@ -641,6 +641,11 @@ int32_t keyboard_check_keybinding(uint32_t state, bool is_locked, uint32_t mods,
 			if (is_repeat && k->isnorepeat)
 				break;
 
+			if (!dispatch_allowed(k->func)) {
+				handled = 1;
+				break;
+			}
+
 			if (!k->ispassapply) {
 				handled = 1;
 				/* Mark before running the binding: it may change focus. */

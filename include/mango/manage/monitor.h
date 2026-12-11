@@ -128,6 +128,12 @@ struct Pertag {
 
 bool is_special_active(const Monitor *m);
 uint32_t get_mon_curtag(const Monitor *m);
+uint32_t dynamic_tag_single_mask(uint32_t tags);
+Monitor *dynamic_tag_owner(uint32_t tags, const Monitor *except);
+uint32_t dynamic_tag_monitor_mask(const Monitor *m);
+void dynamic_tag_assign(Monitor *m, uint32_t tags);
+void dynamic_tag_clear_monitor(Monitor *m);
+void dynamic_tag_reconcile(void);
 bool special_has_clients(const Monitor *m);
 uint32_t get_monitor_active_tagset(const Monitor *m);
 Monitor *monitor_from_direction(enum wlr_direction dir);

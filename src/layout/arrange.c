@@ -1323,7 +1323,7 @@ void tag_gather_apply(Monitor *m) {
 	uint32_t i, next = 1, k;
 	bool changed = false;
 
-	if (!m || m->iscleanuping)
+	if (!m || m->iscleanuping || config.dynamic_tag)
 		return;
 
 	// collect occupied tags on this monitor.

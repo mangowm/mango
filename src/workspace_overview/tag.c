@@ -157,7 +157,13 @@ uint32_t wsov_collect_workspace_tags(Monitor *m, int *count) {
 		return 0;
 	}
 
+	uint32_t owned = config.dynamic_tag ? dynamic_tag_monitor_mask(m) : TAGMASK;
 	if (m->workspace_overview_scope == ALL_WORKSPACE) {
+		if (config.dynamic_tag) {
+			if (count)
+				*count = __builtin_popcount(owned);
+			return owned;
+		}
 		if (count)
 			*count = config.tag_num;
 		return ((uint32_t)1 << config.tag_num) - 1;
@@ -165,6 +171,8 @@ uint32_t wsov_collect_workspace_tags(Monitor *m, int *count) {
 
 	for (int tag = 1; tag <= config.tag_num; tag++) {
 		uint32_t bit = wsov_tag_bit((uint32_t)tag);
+		if (!(owned & bit))
+			continue;
 		if (wsov_tag_has_normal_client((uint32_t)tag) ||
 			(config.workspace_overview_occupied_keep_seen_tags &&
 			 (wsov.retained_tags & bit))) {

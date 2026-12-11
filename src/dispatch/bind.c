@@ -24,6 +24,7 @@
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
 #include "mango/overview/overview.h"
+#include "mango/switcher/switcher.h"
 #include "mango/workspace_overview/workspace_overview.h"
 #include <fcntl.h>
 #include <unistd.h>
@@ -39,6 +40,22 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_seat.h>
 #include <wordexp.h>
+
+bool dispatch_allowed(int32_t (*func)(const Arg *)) {
+	if (!config.dynamic_tag)
+		return true;
+
+	static int32_t (*const blocked[])(const Arg *) = {
+		view_insert,
+		combo_view,
+	};
+
+	for (size_t i = 0; i < sizeof(blocked) / sizeof(blocked[0]); i++) {
+		if (func == blocked[i])
+			return false;
+	}
+	return true;
+}
 
 int32_t bind_to_view(const Arg *arg) {
 	if (!server.selected_monitor)
@@ -1373,10 +1390,18 @@ int32_t spawn_on_empty(const Arg *arg) {
 	bool is_empty = true;
 	Client *c = NULL;
 
-	wl_list_for_each(c, &server.clients, link) {
-		if (arg->ui & c->tags && c->mon == server.selected_monitor) {
-			is_empty = false;
-			break;
+	if (config.dynamic_tag) {
+		uint32_t tags = arg->ui & TAGMASK;
+		if (!tags || tags != dynamic_tag_single_mask(tags))
+			return 0;
+		is_empty = get_tag_status(get_tags_first_tag_num(tags),
+								  server.selected_monitor) == 0;
+	} else {
+		wl_list_for_each(c, &server.clients, link) {
+			if (arg->ui & c->tags && c->mon == server.selected_monitor) {
+				is_empty = false;
+				break;
+			}
 		}
 	}
 	if (!is_empty) {
@@ -1582,8 +1607,19 @@ int32_t tag_silent(const Arg *arg) {
 	if (!target_client)
 		return 0;
 
-	target_client->tags =
-		(arg->ui & TAG0_MASK) ? TAG0_MASK : (arg->ui & TAGMASK);
+	uint32_t tags = (arg->ui & TAG0_MASK) ? TAG0_MASK : (arg->ui & TAGMASK);
+	if (config.dynamic_tag && tags != TAG0_MASK) {
+		if (tags != dynamic_tag_single_mask(tags))
+			return 0;
+		Monitor *owner = dynamic_tag_owner(tags, target_client->mon);
+		if (owner &&
+			!client_set_monitor_adapted(target_client, owner, tags, false))
+			target_client->tags = tags;
+		else if (!owner)
+			target_client->tags = tags;
+	} else {
+		target_client->tags = tags;
+	}
 	client_reparent_group(target_client);
 	wl_list_for_each(fc, &server.clients, link) {
 		if (fc && fc != target_client && target_client->tags & fc->tags &&
@@ -1974,6 +2010,15 @@ int32_t toggle_tag(const Arg *arg) {
 	if (sel->tags & TAG0_MASK)
 		return 0;
 
+	if (config.dynamic_tag) {
+		uint32_t target = arg->ui & TAGMASK;
+		if (!target || target != dynamic_tag_single_mask(target) ||
+			target == dynamic_tag_single_mask(sel->tags))
+			return 0;
+		tag_client(&(Arg){.ui = target, .tc = sel}, sel);
+		return 0;
+	}
+
 	if ((int32_t)arg->ui == INT_MIN && sel->tags != (~0 & TAGMASK)) {
 		newtags = ~0 & TAGMASK;
 	} else if ((int32_t)arg->ui == INT_MIN && sel->tags == (~0 & TAGMASK)) {
@@ -2006,6 +2051,16 @@ void toggle_view_on_monitor(const Arg *arg, Monitor *m) {
 		return;
 
 	target = arg->ui == 0 ? ~0 & TAGMASK : arg->ui;
+
+	if (config.dynamic_tag) {
+		target &= TAGMASK;
+		if (!target || target != dynamic_tag_single_mask(target))
+			return;
+		if (dynamic_tag_single_mask(m->tagset[m->seltags]) == target)
+			return;
+		client_view_on_monitor(&(Arg){.ui = target}, false, m, true);
+		return;
+	}
 
 	newtagset = m->tagset[m->seltags] ^ (target & TAGMASK);
 
@@ -2179,6 +2234,9 @@ int32_t view_insert(const Arg *arg) {
 	if (!server.selected_monitor || server.selected_monitor->isoverview)
 		return 0;
 
+	if (config.dynamic_tag)
+		return 0;
+
 	curmask =
 		server.selected_monitor->tagset[server.selected_monitor->seltags] &
 		TAGMASK;
@@ -2254,6 +2312,14 @@ int32_t tag_cross_monitor(const Arg *arg) {
 	if (!c)
 		return 0;
 
+	if (config.dynamic_tag) {
+		uint32_t target = arg->ui & TAGMASK;
+		if (!target || target != dynamic_tag_single_mask(target))
+			return 0;
+		tag_client(&(Arg){.ui = target, .tc = c}, c);
+		return 0;
+	}
+
 	if (match_monitor_spec(arg->v, server.selected_monitor)) {
 		tag_client(arg, c);
 		return 0;
@@ -2268,6 +2334,9 @@ int32_t combo_view(const Arg *arg) {
 	uint32_t newtags = arg->ui & TAGMASK;
 
 	if (!newtags || !server.selected_monitor)
+		return 0;
+
+	if (config.dynamic_tag)
 		return 0;
 
 	if (server.tag_combo) {
@@ -2320,6 +2389,7 @@ int32_t setoption(const Arg *arg) {
 	parse_option(&config, arg->v, arg->v2, 0);
 	override_config();
 	reset_option();
+	dynamic_tag_reconcile();
 	return 0;
 }
 
@@ -2388,7 +2458,10 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 		if (visible_client_number > 0) {
 			m->ovbk_current_tagset = m->tagset[m->seltags];
 			m->ovbk_prev_tagset = m->tagset[m->seltags ^ 1];
-			target = only_current ? current_tags : (~0 & TAGMASK);
+			target = only_current
+						 ? current_tags
+						 : (config.dynamic_tag ? dynamic_tag_monitor_mask(m)
+											   : (~0 & TAGMASK));
 		} else {
 			m->isoverview = false;
 			m->ov_tab_layout = 0;
@@ -2448,7 +2521,10 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 		}
 	}
 
-	client_view_on_monitor(&(Arg){.ui = target}, false, m, true);
+	client_view_on_monitor(
+		&(Arg){.ui = target,
+			   .ui2 = enter && config.dynamic_tag ? VIEW_OVERVIEW_MASK : 0},
+		false, m, true);
 
 	/* Finish the entry animation in one place for every overview mode. */
 	if (enter && !m->ov_normal_mode) {

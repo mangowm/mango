@@ -28,6 +28,7 @@
 #include <fcntl.h>
 #include <scenefx/render/fx_renderer/fx_renderer.h>
 #include <scenefx/types/wlr_scene.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/backend/headless.h>
@@ -84,6 +85,219 @@ uint32_t get_monitor_active_tagset(const Monitor *m) {
 											  : 1);
 	}
 	return m->tagset[m->seltags];
+}
+
+static Monitor *dynamic_tag_owners[tag_num_MAX + 1];
+
+uint32_t dynamic_tag_single_mask(uint32_t tags) {
+	tags &= TAGMASK;
+	return tags ? tags & (~tags + 1) : 0;
+}
+
+Monitor *dynamic_tag_owner(uint32_t tags, const Monitor *except) {
+	tags = dynamic_tag_single_mask(tags);
+	if (!tags)
+		return NULL;
+
+	uint32_t tag = get_tags_first_tag_num(tags);
+	if (tag >= 1 && tag <= (uint32_t)config.tag_num) {
+		Monitor *owner = dynamic_tag_owners[tag];
+		if (owner && owner == except)
+			return NULL;
+		if (owner && owner->wlr_output && owner->wlr_output->enabled &&
+			!owner->iscleanuping)
+			return owner;
+		dynamic_tag_owners[tag] = NULL;
+	}
+
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (m == except || !m->wlr_output || !m->wlr_output->enabled ||
+			m->iscleanuping)
+			continue;
+		uint32_t active = m->tagset[m->seltags] & TAGMASK;
+		if (!active)
+			active = m->tagset[m->seltags ^ 1] & TAGMASK;
+		if (dynamic_tag_single_mask(active) == tags) {
+			dynamic_tag_owners[tag] = m;
+			return m;
+		}
+	}
+
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) {
+		if (!c->mon || c->mon == except || !c->mon->wlr_output ||
+			!c->mon->wlr_output->enabled || c->mon->iscleanuping ||
+			c->iskilling || c->isglobal || c->isunglobal ||
+			c->is_in_scratchpad || c->isminimized || (c->tags & TAG0_MASK) ||
+			!(c->tags & tags))
+			continue;
+		dynamic_tag_owners[tag] = c->mon;
+		return c->mon;
+	}
+	return NULL;
+}
+
+uint32_t dynamic_tag_monitor_mask(const Monitor *m) {
+	if (!m)
+		return 0;
+	uint32_t mask = m->tagset[m->seltags] & TAGMASK;
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) {
+		if (c->mon != m || c->iskilling || c->isglobal || c->isunglobal ||
+			c->is_in_scratchpad || (c->tags & TAG0_MASK))
+			continue;
+		mask |= c->tags & TAGMASK;
+	}
+	if (!mask)
+		mask = 1u << (get_mon_curtag(m) ? get_mon_curtag(m) - 1 : 0);
+	return mask & TAGMASK;
+}
+
+static uint32_t dynamic_tag_client_mask(const Monitor *m) {
+	if (!m)
+		return 0;
+	uint32_t mask = 0;
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) {
+		if (c->mon != m || c->iskilling || c->isglobal || c->isunglobal ||
+			c->is_in_scratchpad || (c->tags & TAG0_MASK))
+			continue;
+		mask |= c->tags & TAGMASK;
+	}
+	return mask;
+}
+
+void dynamic_tag_assign(Monitor *m, uint32_t tags) {
+	if (!m)
+		return;
+	tags = dynamic_tag_single_mask(tags);
+	if (!tags)
+		return;
+
+	for (uint32_t tag = 1; tag <= (uint32_t)config.tag_num; tag++) {
+		if (dynamic_tag_owners[tag] == m)
+			dynamic_tag_owners[tag] = NULL;
+	}
+	uint32_t tag = get_tags_first_tag_num(tags);
+	if (tag >= 1 && tag <= (uint32_t)config.tag_num)
+		dynamic_tag_owners[tag] = m;
+}
+
+void dynamic_tag_clear_monitor(Monitor *m) {
+	for (uint32_t tag = 1; tag <= (uint32_t)config.tag_num; tag++) {
+		if (dynamic_tag_owners[tag] == m)
+			dynamic_tag_owners[tag] = NULL;
+	}
+}
+
+static uint32_t dynamic_tag_first_unused(uint32_t used) {
+	for (uint32_t tag = 1; tag <= (uint32_t)config.tag_num; tag++) {
+		uint32_t bit = 1u << (tag - 1);
+		if (!(used & bit))
+			return bit;
+	}
+	return 0;
+}
+
+typedef struct {
+	Monitor *monitor;
+	int32_t x, y;
+	const char *name;
+} DynamicTagMonitorOrder;
+
+static int32_t dynamic_tag_compare_monitors(const void *a, const void *b) {
+	const DynamicTagMonitorOrder *ma = a;
+	const DynamicTagMonitorOrder *mb = b;
+
+	if (ma->x != mb->x)
+		return ma->x < mb->x ? -1 : 1;
+	if (ma->y != mb->y)
+		return ma->y < mb->y ? -1 : 1;
+	return strcmp(ma->name, mb->name);
+}
+
+void dynamic_tag_reconcile(void) {
+	if (!config.dynamic_tag || wl_list_empty(&server.monitors))
+		return;
+
+	memset(dynamic_tag_owners, 0, sizeof(dynamic_tag_owners));
+	size_t count = 0;
+	Monitor *m;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (m->wlr_output && m->wlr_output->enabled && !m->iscleanuping)
+			count++;
+	}
+	if (!count)
+		return;
+
+	DynamicTagMonitorOrder *order = calloc(count, sizeof(*order));
+	if (!order)
+		return;
+
+	size_t i = 0;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (!m->wlr_output || !m->wlr_output->enabled || m->iscleanuping)
+			continue;
+		struct wlr_box box = {0};
+		wlr_output_layout_get_box(server.output_layout, m->wlr_output, &box);
+		order[i++] = (DynamicTagMonitorOrder){
+			.monitor = m,
+			.x = box.x,
+			.y = box.y,
+			.name = m->wlr_output->name,
+		};
+	}
+	qsort(order, count, sizeof(*order), dynamic_tag_compare_monitors);
+
+	uint32_t used = 0;
+	for (i = 0; i < count; i++) {
+		m = order[i].monitor;
+		uint32_t client_owned = dynamic_tag_client_mask(m);
+		bool special = m->tagset[m->seltags] & TAG0_MASK;
+		uint32_t active = m->tagset[m->seltags] & TAGMASK;
+		if (!active)
+			active = m->tagset[m->seltags ^ 1] & TAGMASK;
+		active = dynamic_tag_single_mask(active);
+		if (!active || (used & active)) {
+			active = dynamic_tag_first_unused(used);
+			if (!active) {
+				mango_error(
+					false, WLR_ERROR,
+					"dynamic_tag: more enabled outputs than tags; tag reuse is "
+					"unavoidable");
+				active = 1u << (i % (size_t)config.tag_num);
+			}
+		}
+
+		if (special) {
+			m->tagset[m->seltags] = TAG0_MASK;
+			m->tagset[m->seltags ^ 1] = active;
+		} else {
+			m->tagset[m->seltags] = active;
+			m->tagset[m->seltags ^ 1] =
+				dynamic_tag_single_mask(m->tagset[m->seltags ^ 1]);
+			if (!m->tagset[m->seltags ^ 1])
+				m->tagset[m->seltags ^ 1] = active;
+			m->pertag->curtag = get_tags_first_tag_num(active);
+		}
+		dynamic_tag_assign(m, active);
+		used |= active | client_owned;
+	}
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) {
+		if (!c->iskilling && !(c->tags & TAG0_MASK))
+			c->tags = dynamic_tag_single_mask(c->tags);
+	}
+	for (i = 0; i < count; i++) {
+		m = order[i].monitor;
+		uint32_t active = m->tagset[m->seltags] & TAGMASK;
+		if (!active)
+			active = m->tagset[m->seltags ^ 1] & TAGMASK;
+		dynamic_tag_attach_clients(m, active);
+	}
+	free(order);
+	server.tag_combo = false;
 }
 
 Monitor *monitor_from_direction(enum wlr_direction dir) {
@@ -183,7 +397,8 @@ uint32_t get_tag_status(uint32_t tag, Monitor *m) {
 	Client *c = NULL;
 	uint32_t status = 0;
 	wl_list_for_each(c, &server.clients, link) {
-		if (c->mon == m && c->tags & 1 << (tag - 1) & TAGMASK) {
+		if ((config.dynamic_tag || c->mon == m) &&
+			(c->tags & (1u << (tag - 1)) & TAGMASK)) {
 			if (c->isurgent) {
 				status = 2;
 				break;
@@ -870,6 +1085,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 
 	// Applies the tag rule.
 	parse_tagrule(m);
+	dynamic_tag_reconcile();
 
 	if (config.blur) {
 		/*
@@ -914,6 +1130,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	uint32_t i;
 
 	m->iscleanuping = true;
+	dynamic_tag_clear_monitor(m);
 
 	/* Disconnect the output from the scene before restoring visibility for
 	 * workspace overview. Otherwise, revealing clients can send enter events
@@ -1143,6 +1360,7 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
 	/* Now that we update the output layout we can get its box */
 	wlr_output_layout_get_box(server.output_layout, NULL,
 							  &server.scene_geometry);
+	dynamic_tag_reconcile();
 
 	wlr_scene_node_set_position(&server.root_bg->node, server.scene_geometry.x,
 								server.scene_geometry.y);

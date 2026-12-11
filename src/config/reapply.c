@@ -562,6 +562,7 @@ int32_t reload_config(const Arg *arg) {
 	parse_config();
 	reset_tag(old_tag_num);
 	reset_option();
+	dynamic_tag_reconcile();
 	workspace_overview_reload();
 	update_seat_capabilities();
 	apply_primary_selection();

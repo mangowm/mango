@@ -68,6 +68,7 @@ new_is_master = 1
 default_master_factor = 0.55
 default_master_count = 1
 tag_num = 9
+dynamic_tag = 0
 smart_gaps = 0
 
 # Dwindle Layout Setting

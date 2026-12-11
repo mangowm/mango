@@ -356,6 +356,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->syncobj_enable = atoi(value);
 	} else if (strcmp(key, "tag_carousel") == 0) {
 		config->tag_carousel = atoi(value);
+	} else if (strcmp(key, "dynamic_tag") == 0) {
+		config->dynamic_tag = atoi(value);
 	} else if (strcmp(key, "allow_tearing") == 0) {
 		config->allow_tearing = atoi(value);
 	} else if (strcmp(key, "hdr_depth") == 0) {
@@ -2563,6 +2565,7 @@ void set_value_default() {
 	config.default_mfact = 0.55f;
 	config.default_nmaster = 1;
 	config.tag_num = 9;
+	config.dynamic_tag = 0;
 	config.tag_gather = 0;
 	config.center_master_overspread = 0;
 	config.center_when_single_stack = 1;
@@ -2934,6 +2937,7 @@ void override_config(void) {
 	config.default_mfact = CLAMP_FLOAT(config.default_mfact, 0.1f, 0.9f);
 	config.default_nmaster = CLAMP_INT(config.default_nmaster, 1, 1000);
 	config.tag_num = CLAMP_INT(config.tag_num, 1, tag_num_MAX);
+	config.dynamic_tag = CLAMP_INT(config.dynamic_tag, 0, 1);
 	config.tag_gather = CLAMP_INT(config.tag_gather, 0, 1);
 	config.center_master_overspread =
 		CLAMP_INT(config.center_master_overspread, 0, 1);

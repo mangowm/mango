@@ -434,6 +434,7 @@ typedef struct {
 	float default_mfact;
 	uint32_t default_nmaster;
 	int32_t tag_num;	// Configurable tag count, range 1..tag_num_MAX.
+	int32_t dynamic_tag;
 	int32_t tag_gather; // Compact tags to remove gaps
 	int32_t center_master_overspread;
 	int32_t center_when_single_stack;
