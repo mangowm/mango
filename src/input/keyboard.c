@@ -908,6 +908,8 @@ void handle_keyboard_modifiers(struct wl_listener *listener, void *data) {
 		group->layout_index = current;
 		printstatus(IPC_WATCH_KB_LAYOUT);
 	}
+
+	printstatus(IPC_WATCH_MODIFIERS);
 }
 
 void reset_keyboard_layout(void) {

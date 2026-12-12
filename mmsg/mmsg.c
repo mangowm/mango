@@ -19,6 +19,8 @@ static void usage(void) {
 	printf("  get keymode                              Show current keymode\n");
 	printf("  get keyboardlayout                       Show current keyboard "
 		   "layout\n");
+	printf("  get modifiers                            Show current modifier "
+		   "state\n");
 	printf("  get last_open_surface [monitor]          Show last open surface "
 		   "(default focused monitor)\n");
 	printf("  get monitor <name>                       Show monitor details\n");
@@ -69,6 +71,8 @@ static void usage(void) {
 	printf(
 		"  watch keymode                            Stream keymode changes\n");
 	printf("  watch keyboardlayout                     Stream keyboard layout "
+		   "changes\n");
+	printf("  watch modifiers                          Stream modifier state "
 		   "changes\n");
 	printf("  watch last_open_surface [monitor]        Stream last open "
 		   "surface changes\n\n");

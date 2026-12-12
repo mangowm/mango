@@ -1825,6 +1825,14 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 		// handle click on tile node
 		client_handle_decorate_click(bar);
 
+		// A layer-shell surface under the pointer takes the click before
+		// compositor mouse bindings run. This keeps bars revealed by a
+		// modifier key interactive while that modifier is held.
+		if (toplevel_from_wlr_surface(
+				server.seat->pointer_state.focused_surface, NULL, NULL) ==
+			LayerShell)
+			break;
+
 		mods = keyboard_hard_modifiers();
 
 		for (ji = 0; ji < config.mouse_bindings_count; ji++) {
