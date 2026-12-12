@@ -1317,7 +1317,14 @@ int32_t spawn_shell(const Arg *arg) {
 	// hand the child an activation token so it can request activation
 	const char *activation_token = xdg_activation_v1_export_token();
 
-	if (fork() == 0) {
+	pid_t pid = fork();
+	if (pid < 0) {
+		mango_error(true, WLR_ERROR,
+					"mango: fork failed while executing command '%s': %s\n",
+					(char *)arg->v, strerror(errno));
+		return 0;
+	}
+	if (pid == 0) {
 		if (activation_token)
 			setenv("XDG_ACTIVATION_TOKEN", activation_token, 1);
 
@@ -1341,28 +1348,47 @@ int32_t spawn(const Arg *arg) {
 
 	// hand the child an activation token so it can request activation
 	const char *activation_token = xdg_activation_v1_export_token();
+	// wordexp allocates memory, so expand before forking.
+	wordexp_t p = {0};
+	int ret = wordexp(arg->v, &p, 0);
+	if (ret != 0) {
+		if (ret == WRDE_NOSPACE)
+			wordfree(&p);
+		mango_error(true, WLR_ERROR, "mango: wordexp failed for command '%s'\n",
+					(char *)arg->v);
+		return 0;
+	}
 
-	if (fork() == 0) {
+	if (p.we_wordc == 0 || !p.we_wordv || !p.we_wordv[0]) {
+		mango_error(true, WLR_ERROR,
+					"mango: command '%s' expanded to an empty command\n",
+					(char *)arg->v);
+		wordfree(&p);
+		return 0;
+	}
+
+	pid_t pid = fork();
+	if (pid < 0) {
+		mango_error(true, WLR_ERROR,
+					"mango: fork failed while executing command '%s': %s\n",
+					(char *)arg->v, strerror(errno));
+		wordfree(&p);
+		return 0;
+	}
+	if (pid == 0) {
 		if (activation_token)
 			setenv("XDG_ACTIVATION_TOKEN", activation_token, 1);
 
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
 
-		wordexp_t p;
-		if (wordexp(arg->v, &p, 0) != 0) {
-			mango_error(true, WLR_DEBUG, "mango: wordexp failed for '%s'\n",
-						(char *)arg->v);
-			_exit(EXIT_FAILURE);
-		}
-
 		execvp(p.we_wordv[0], p.we_wordv);
 
 		mango_error(true, WLR_DEBUG, "mango: execvp '%s' failed: %s\n",
 					p.we_wordv[0], strerror(errno));
-		wordfree(&p);
 		_exit(EXIT_FAILURE);
 	}
+	wordfree(&p);
 	return 0;
 }
 
