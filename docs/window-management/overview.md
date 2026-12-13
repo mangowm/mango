@@ -87,6 +87,9 @@ Jump mode has no shipped default binding.
 ```ini
 # Toggle the overview and its jump hints
 bind=SUPER+ALT,Tab,togglejump,
+
+# Jump only among windows on the current tagset
+bind=SUPER+ALT+SHIFT,Tab,togglejump,1
 ```
 
 | Interaction | Description |
@@ -96,7 +99,7 @@ bind=SUPER+ALT,Tab,togglejump,
 
 | Command | Parameter | Description |
 | :--- | :--- | :--- |
-| `togglejump` | - | Enter the overview in jump mode; if an overview is already open, close it. |
+| `togglejump` | `[1]` | Enter the overview in jump mode; if an overview is already open, close it. Use `1` to include only windows on the current tagset. |
 
 ### Configuration
 
