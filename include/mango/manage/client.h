@@ -366,7 +366,7 @@ Client *direction_select(const Arg *arg);
  * will focus the topmost client of this mon, when actually will
  * only return that client */
 Client *client_focus_top(Monitor *m);
-Client *get_next_stack_client(Client *c, bool reverse);
+Client *get_next_stack_client(Client *c, bool reverse, bool skip_master);
 float *get_border_color(Client *c);
 float *get_dim_color(Client *c);
 

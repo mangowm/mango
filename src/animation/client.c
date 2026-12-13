@@ -1731,6 +1731,21 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 							   : &c->mon->w;
 	struct wlr_box clip;
 
+	/* Border state can change with the visible client set during arrange, so
+	 * resolve it before geometry normalization adds the border minimum. */
+	if (c->no_border || c->iskilling)
+		c->bw = 0;
+	else if (!c->isfullscreen)
+		c->bw = config.borderpx;
+
+	bool hit_no_border = check_hit_no_border(c);
+	if (hit_no_border) {
+		c->bw = 0;
+		c->fake_no_border = true;
+	} else {
+		c->fake_no_border = false;
+	}
+
 	if (is_scroller_layout(c->mon) &&
 		(!c->isfloating || c == server.grab_client)) {
 		c->geom = geo;
@@ -1789,19 +1804,6 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 		set_client_open_animation(c, c->geom);
 	else
 		c->animainit_geom = c->animation.current;
-
-	if (c->no_border || c->iskilling)
-		c->bw = 0;
-	else if (!c->isfullscreen)
-		c->bw = config.borderpx;
-
-	bool hit_no_border = check_hit_no_border(c);
-	if (hit_no_border) {
-		c->bw = 0;
-		c->fake_no_border = true;
-	} else {
-		c->fake_no_border = false;
-	}
 
 	if (!c->mon->isoverview)
 		c->configure_serial =

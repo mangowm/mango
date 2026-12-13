@@ -234,9 +234,9 @@ int32_t exchange_stack_client(const Arg *arg) {
 	if (!c || c->isfloating || c->isfullscreen || c->ismaximizescreen)
 		return 0;
 	if (arg->i == NEXT) {
-		tc = get_next_stack_client(c, false);
+		tc = get_next_stack_client(c, false, false);
 	} else {
-		tc = get_next_stack_client(c, true);
+		tc = get_next_stack_client(c, true, false);
 	}
 	if (tc)
 		client_exchange(c, tc);
@@ -252,7 +252,7 @@ int32_t focus_direction(const Arg *arg) {
 		return 0;
 
 	Client *sel = server.selected_monitor->sel;
-	if (!config.focus_cross_monitor &&
+	if (!config.focus_cross_monitor && !server.selected_monitor->isoverview &&
 		is_monocle_layout(server.selected_monitor) && sel && !sel->isfloating &&
 		(arg->i == LEFT || arg->i == RIGHT)) {
 		Client *tab_target = tab_get_adjacent_member(sel, arg->i == RIGHT);
@@ -539,11 +539,8 @@ int32_t focus_stack(const Arg *arg) {
 
 	if (!sel)
 		return 0;
-	if (arg->i == NEXT) {
-		tc = get_next_stack_client(sel, false);
-	} else {
-		tc = get_next_stack_client(sel, true);
-	}
+
+	tc = get_next_stack_client(sel, arg->i != NEXT, arg->i2);
 
 	if (!tc)
 		return 0;
@@ -574,8 +571,8 @@ int32_t over_circle(const Arg *arg) {
 		!server.selected_monitor->is_jump_mode &&
 		!server.selected_monitor->ov_normal_mode && sel) {
 		server.selected_monitor->ov_tab_layout = 1;
-		Client *tc = next ? get_next_stack_client(sel, false)
-						  : get_next_stack_client(sel, true);
+		Client *tc = next ? get_next_stack_client(sel, false, false)
+						  : get_next_stack_client(sel, true, false);
 		if (!tc)
 			return 0;
 
@@ -1320,7 +1317,14 @@ int32_t spawn_shell(const Arg *arg) {
 	// hand the child an activation token so it can request activation
 	const char *activation_token = xdg_activation_v1_export_token();
 
-	if (fork() == 0) {
+	pid_t pid = fork();
+	if (pid < 0) {
+		mango_error(true, WLR_ERROR,
+					"mango: fork failed while executing command '%s': %s\n",
+					(char *)arg->v, strerror(errno));
+		return 0;
+	}
+	if (pid == 0) {
 		if (activation_token)
 			setenv("XDG_ACTIVATION_TOKEN", activation_token, 1);
 
@@ -1344,28 +1348,47 @@ int32_t spawn(const Arg *arg) {
 
 	// hand the child an activation token so it can request activation
 	const char *activation_token = xdg_activation_v1_export_token();
+	// wordexp allocates memory, so expand before forking.
+	wordexp_t p = {0};
+	int ret = wordexp(arg->v, &p, 0);
+	if (ret != 0) {
+		if (ret == WRDE_NOSPACE)
+			wordfree(&p);
+		mango_error(true, WLR_ERROR, "mango: wordexp failed for command '%s'\n",
+					(char *)arg->v);
+		return 0;
+	}
 
-	if (fork() == 0) {
+	if (p.we_wordc == 0 || !p.we_wordv || !p.we_wordv[0]) {
+		mango_error(true, WLR_ERROR,
+					"mango: command '%s' expanded to an empty command\n",
+					(char *)arg->v);
+		wordfree(&p);
+		return 0;
+	}
+
+	pid_t pid = fork();
+	if (pid < 0) {
+		mango_error(true, WLR_ERROR,
+					"mango: fork failed while executing command '%s': %s\n",
+					(char *)arg->v, strerror(errno));
+		wordfree(&p);
+		return 0;
+	}
+	if (pid == 0) {
 		if (activation_token)
 			setenv("XDG_ACTIVATION_TOKEN", activation_token, 1);
 
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
 
-		wordexp_t p;
-		if (wordexp(arg->v, &p, 0) != 0) {
-			mango_error(true, WLR_DEBUG, "mango: wordexp failed for '%s'\n",
-						(char *)arg->v);
-			_exit(EXIT_FAILURE);
-		}
-
 		execvp(p.we_wordv[0], p.we_wordv);
 
 		mango_error(true, WLR_DEBUG, "mango: execvp '%s' failed: %s\n",
 					p.we_wordv[0], strerror(errno));
-		wordfree(&p);
 		_exit(EXIT_FAILURE);
 	}
+	wordfree(&p);
 	return 0;
 }
 
@@ -2425,12 +2448,12 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 				!overview_client_on_current_tags(c, only_current, current_tags))
 				continue;
 			c->animation.overining = true;
-			if (!m->is_jump_mode && !m->ov_normal_mode)
-				/* Tab layout: skip view arrangement first; set it when the
-				 * unified rearrange runs after entering. */
+			if (!m->ov_normal_mode)
+				/* Overview modes: finish the entry animation in the unified
+				 * rearrange after entering. */
 				c->animation.overview_enter_anim_set = true;
 			else
-				/* Other modes: set zoom during view arrangement. */
+				/* Hot-area entry: set zoom during view arrangement. */
 				c->animation.overview_enter_anim_set = false;
 			overview_backup(c);
 		}
@@ -2450,8 +2473,8 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 
 	client_view_on_monitor(&(Arg){.ui = target}, false, m, true);
 
-	/* Tab layout: rearrange after entering. */
-	if (enter && !m->is_jump_mode && !m->ov_normal_mode) {
+	/* Finish the entry animation in one place for every overview mode. */
+	if (enter && !m->ov_normal_mode) {
 
 		Client *cc = NULL;
 		wl_list_for_each(cc, &server.clients, link) {
@@ -2505,16 +2528,10 @@ int32_t toggle_jump(const Arg *arg) {
 	if (server.selected_monitor->is_ws_overview)
 		return 0;
 
-	if (!server.selected_monitor->isoverview) {
+	if (!server.selected_monitor->isoverview)
 		begin_jump_mode(server.selected_monitor);
-		toggle_overview(arg);
-		return 0;
-	}
 
-	if (server.selected_monitor->isoverview) {
-		toggle_overview(arg);
-	}
-
+	toggle_overview(arg);
 	return 0;
 }
 

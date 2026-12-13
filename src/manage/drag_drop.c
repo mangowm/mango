@@ -343,12 +343,16 @@ bool client_drag_card_active(const Client *c) { return c && c->drag_card_tree; }
 
 bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 	if (!c || !geometry || c->drag_card_tree || !client_surface(c) ||
-		!client_surface(c)->mapped || !server.layers[LyrOverlay]) {
+		!client_surface(c)->mapped) {
+		return false;
+	}
+
+	if (!server.layers[LyrSpecialOverlay]) {
 		return false;
 	}
 
 	struct wlr_scene_tree *tree =
-		wlr_scene_tree_create(server.layers[LyrOverlay]);
+		wlr_scene_tree_create(server.layers[LyrSpecialOverlay]);
 	if (!tree)
 		return false;
 	MangoSceneNode *node_data = mango_scene_node_set(&tree->node, c->type, c);
@@ -512,9 +516,7 @@ void client_drag_motion(Client *c, double x, double y, bool wsov_drop_target) {
 			closest = target;
 	}
 
-	if (wsov_drop_target ||
-		(c->drag_card_tree &&
-		 c->drag_card_tree->node.parent == server.layers[LyrSpecialOverlay]))
+	if (c->drag_card_tree)
 		workspace_overview_handle_normal_drag_motion(x, y);
 
 	if (!wsov_drop_target && closest && server.drop_client &&

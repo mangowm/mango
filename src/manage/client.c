@@ -1284,7 +1284,7 @@ Client *client_focus_top(Monitor *m) {
 	return NULL;
 }
 
-Client *get_next_stack_client(Client *c, bool reverse) {
+Client *get_next_stack_client(Client *c, bool reverse, bool skip_master) {
 	if (!c || !c->mon)
 		return NULL;
 
@@ -1297,7 +1297,8 @@ Client *get_next_stack_client(Client *c, bool reverse) {
 			if (next->isunglobal)
 				continue;
 
-			if (next != c && next->mon && VISIBLEON(next, c->mon))
+			if (next != c && next->mon && VISIBLEON(next, c->mon) &&
+				(!skip_master || !next->ismaster))
 				return next;
 		}
 	} else {
@@ -1308,7 +1309,8 @@ Client *get_next_stack_client(Client *c, bool reverse) {
 			if (next->isunglobal)
 				continue;
 
-			if (next != c && next->mon && VISIBLEON(next, c->mon))
+			if (next != c && next->mon && VISIBLEON(next, c->mon) &&
+				(!skip_master || !next->ismaster))
 				return next;
 		}
 	}
@@ -2614,7 +2616,7 @@ static void client_tag_states_update(Client *old, Client *new, bool replace) {
 	}
 	if (replace && scroller_changed && old->mon)
 		scroller_sync_current(old->mon);
-	if (!replace && tab_changed && old->mon)
+	if (tab_changed && old->mon)
 		tab_sync_current(old->mon);
 }
 

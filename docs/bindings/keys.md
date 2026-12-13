@@ -126,7 +126,7 @@ bindr=Super,Super_L,spawn,rofi -show run
 | `focusid` | - | Focus window (can target any window via IPC: `mmsg dispatch focusid client,<id>`) |
 | `focusdir` | `left/right/up/down` | Focus window in direction. In the monocle layout with tabs enabled, left/right cycle the tab chain when `focus_cross_monitor` is disabled; otherwise they cycle the focus stack. |
 | `focus_window_or_workspace` | `left/right/up/down` | Focus window in direction; otherwise jump to the nearest adjacent tag that has clients, falling back to the next/previous tag if none. |
-| `focusstack` | `next/prev` | Cycle focus within the stack. |
+| `focusstack` | `next/prev/stack_next/stack_prev` | Cycle focus within the stack. `stack_next` and `stack_prev` traverse in the same order while skipping master windows, for use in master-stack layouts. |
 | `overcircle` | `next/prev/current_next/current_prev` | Open overview when closed; while it is open, cycle focus to the next/previous window on the current monitor. `current_next`/`current_prev` only show the current tagset's windows in the overview instead of all tags. |
 | `focuslast` | - | Focus the previously active window. |
 | `switcher` | `next/prev`, `all_tag_next/all_tag_prev`, `all_next/all_prev` | Open or cycle the thumbnail switcher. `next`/`prev` list the current tag's windows, `all_tag_next`/`all_tag_prev` list all tags on the current monitor, `all_next`/`all_prev` list all monitors and tags. Releasing any modifier key selects. |
@@ -207,7 +207,7 @@ It is formed by tag numbers `1`–`9`, optionally combined with `|`.
 | `toggleworkspaceoverview` | `[all\|occupied\|scroll_all\|scroll_occupied]` | Toggle the draggable workspace overview. `all` includes empty tags, `occupied` shows only occupied tags, and the `scroll_*` variants use the scrolling layout. |
 | `enterworkspaceoverview` | `[all\|occupied\|scroll_all\|scroll_occupied]` | Enter the draggable workspace overview with the selected scope and layout. |
 | `leaveworkspaceoverview` | - | Leave the draggable workspace overview. |
-| `togglejump` | - | Toggle overview with jump mode. |
+| `togglejump` | `[1]` | Toggle overview with jump mode. Passing `1` only shows the current tagset's windows in the overview. |
 | `create_virtual_output` | - | Create a headless monitor (for VNC/Sunshine). |
 | `destroy_all_virtual_output` | - | Destroy all virtual monitors. |
 | `toggleoverlay` | - | Toggle overlay state for the focused window. |
