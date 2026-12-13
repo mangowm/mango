@@ -44,18 +44,18 @@ yay -S mangowm-git
 
 ### Fedora
 
-The package is in the third-party **Terra repository**. First, add the Terra Repository.
+The package is in the official **stable repository (f45)**. First, refresh dnf.
 
 > **Warning:** Both commands require root privileges. Use `sudo` if needed.
 
 ```bash
-dnf install --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' terra-release
+dnf update
 ```
 
 Then, install the package:
 
 ```bash
-dnf install mangowm
+dnf install mango
 ```
 
 ---
