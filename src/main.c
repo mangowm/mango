@@ -692,6 +692,7 @@ void setup(void) {
 	 */
 	wl_list_init(&server.clients);
 	wl_list_init(&server.focus_stack);
+	wl_list_init(&server.unmanaged_clients);
 	wl_list_init(&server.fadeout_clients);
 	wl_list_init(&server.fadeout_layers);
 

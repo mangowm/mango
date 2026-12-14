@@ -1512,6 +1512,7 @@ void pointer_focus(Client *c, struct wlr_surface *surface, double sx, double sy,
 	 * previous keyboard surface. Do not turn each drag motion into a focus
 	 * change: the keyboard focus would be restored after the drag ends. */
 	if (config.sloppyfocus && !server.start_drag_window && !server.seat->drag &&
+		!xwayland_popup_blocks_sloppy_focus(c) &&
 		c && time && c->scene && c->scene->node.enabled &&
 		(!c->mon || !is_overcircle_mode(c->mon)) && !c->animation.tagining &&
 		(surface != server.seat->pointer_state.focused_surface ||

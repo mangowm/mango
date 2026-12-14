@@ -311,10 +311,7 @@ int32_t client_is_float_type(Client *c) {
 		struct wlr_xwayland_surface *surface = c->surface.xwayland;
 		xcb_size_hints_t *size_hints = surface->size_hints;
 
-		if (!size_hints)
-			return 0;
-
-		if (surface->modal)
+		if (surface->modal || client_is_x11_popup(c))
 			return 1;
 
 		if (wlr_xwayland_surface_has_window_type(
@@ -328,7 +325,10 @@ int32_t client_is_float_type(Client *c) {
 			return 1;
 		}
 
-		return size_hints && size_hints->min_width > 0 &&
+		if (!size_hints)
+			return 0;
+
+		return size_hints->min_width > 0 &&
 			   size_hints->min_height > 0 &&
 			   (size_hints->max_width == size_hints->min_width ||
 				size_hints->max_height == size_hints->min_height);
@@ -360,6 +360,130 @@ int32_t client_is_unmanaged(Client *c) {
 		return c->surface.xwayland->override_redirect;
 #endif
 	return 0;
+}
+
+static void client_unlink_list(Client *client) {
+	if (client->link.prev && client->link.next && !wl_list_empty(&client->link)) {
+		wl_list_remove(&client->link);
+		wl_list_init(&client->link);
+	}
+}
+
+#ifdef XWAYLAND
+static const int32_t xwayland_min_popup_size = 25;
+
+static bool xwayland_is_interactive_unmanaged_popup(Client *popup) {
+	if (!popup || !client_is_x11(popup) || !client_is_unmanaged(popup))
+		return false;
+
+	struct wlr_surface *surface = client_surface(popup);
+	if (!surface || !surface->mapped)
+		return false;
+
+	struct wlr_xwayland_surface *xsurface = popup->surface.xwayland;
+	int32_t width = xsurface->width > 0 ? xsurface->width : popup->geom.width;
+	int32_t height =
+		xsurface->height > 0 ? xsurface->height : popup->geom.height;
+	if (width < xwayland_min_popup_size || height < xwayland_min_popup_size)
+		return false;
+
+	if (wlr_xwayland_surface_has_window_type(
+			xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_TOOLTIP) ||
+		wlr_xwayland_surface_has_window_type(
+			xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DND) ||
+		wlr_xwayland_surface_has_window_type(
+			xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NOTIFICATION) ||
+		wlr_xwayland_surface_has_window_type(
+			xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH)) {
+		return false;
+	}
+
+	return true;
+}
+
+static bool client_is_same_xwayland_app(Client *first, Client *second) {
+	if (!first || !second || !client_is_x11(first) || !client_is_x11(second))
+		return false;
+
+	if (client_get_parent(first) == second ||
+		client_get_parent(second) == first)
+		return true;
+
+	if (first->surface.xwayland->pid > 0 &&
+		first->surface.xwayland->pid == second->surface.xwayland->pid)
+		return true;
+
+	if (first->surface.xwayland->class && second->surface.xwayland->class &&
+		strcmp(first->surface.xwayland->class,
+			   second->surface.xwayland->class) == 0)
+		return true;
+
+	return false;
+}
+
+static bool xwayland_has_active_unmanaged_popup(void) {
+	Client *focused_client =
+		server.selected_monitor ? server.selected_monitor->sel : NULL;
+	Client *popup;
+
+	wl_list_for_each(popup, &server.unmanaged_clients, link) {
+		if (!xwayland_is_interactive_unmanaged_popup(popup))
+			continue;
+
+		if (popup == server.exclusive_focus)
+			return true;
+
+		if (focused_client &&
+			client_is_same_xwayland_app(popup, focused_client))
+			return true;
+	}
+
+	return false;
+}
+
+static void client_reassert_xwayland_focus(Client *target) {
+	if (!target || target->iskilling || !client_is_x11(target))
+		return;
+
+	struct wlr_surface *surface = client_surface(target);
+	if (!surface || !surface->mapped)
+		return;
+
+	if (surface != server.seat->keyboard_state.focused_surface) {
+		client_focus(target, 1);
+		return;
+	}
+
+	mango_im_relay_set_focus(server.input_method_relay, surface);
+	client_notify_enter(surface, wlr_seat_get_keyboard(server.seat));
+	client_activate_surface(surface, 1);
+}
+#endif
+
+bool xwayland_popup_blocks_sloppy_focus(Client *hovered_client) {
+#ifdef XWAYLAND
+	if (xwayland_has_active_unmanaged_popup())
+		return true;
+
+	Client *focused_client =
+		server.selected_monitor ? server.selected_monitor->sel : NULL;
+	if (!focused_client || focused_client == hovered_client ||
+		focused_client->iskilling || !client_is_x11(focused_client))
+		return false;
+
+	struct wlr_surface *focused_surface = client_surface(focused_client);
+	if (!focused_surface || !focused_surface->mapped ||
+		!focused_client->isfloating)
+		return false;
+
+	if (client_is_x11_popup(focused_client))
+		return true;
+
+	if (hovered_client && !hovered_client->isfloating &&
+		client_is_same_xwayland_app(focused_client, hovered_client))
+		return true;
+#endif
+	return false;
 }
 void client_notify_enter(struct wlr_surface *s, struct wlr_keyboard *kb) {
 	if (!kb) {
@@ -2086,6 +2210,8 @@ bool client_init_unmanaged(Client *c) {
 		LISTEN(&c->surface.xwayland->events.set_geometry, &c->set_geometry,
 			   handle_xwayland_surface_set_geometry);
 		wlr_scene_node_reparent(&c->scene->node, server.layers[LyrOverlay]);
+		client_unlink_list(c);
+		wl_list_insert(&server.unmanaged_clients, &c->link);
 		if (client_wants_focus(c) && !client_stay_focused_blocks(c)) {
 			client_focus(c, 1);
 			server.exclusive_focus = c;
@@ -2717,6 +2843,10 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 
 		if (nextfocus) {
 			client_focus(nextfocus, 1);
+#ifdef XWAYLAND
+			if (client_is_x11(c) && client_is_x11(nextfocus))
+				client_reassert_xwayland_focus(nextfocus);
+#endif
 		}
 
 		if (!nextfocus && server.selected_monitor->isoverview) {
@@ -2737,6 +2867,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 
 	if (client_is_unmanaged(c)) {
 #ifdef XWAYLAND
+		bool was_interactive_popup = xwayland_is_interactive_unmanaged_popup(c);
 		if (client_is_x11(c)) {
 			if (c->set_geometry.link.prev && c->set_geometry.link.next &&
 				c->set_geometry.link.prev != &c->set_geometry.link) {
@@ -2744,11 +2875,29 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 				wl_list_init(&c->set_geometry.link);
 			}
 		}
+		client_unlink_list(c);
 #endif
 		if (c == server.exclusive_focus)
 			server.exclusive_focus = NULL;
-		if (client_surface(c) == server.seat->keyboard_state.focused_surface)
-			client_focus(client_focus_top(server.selected_monitor), 1);
+
+		Client *restore_target = client_get_parent(c);
+		if (!restore_target || restore_target->iskilling ||
+			!client_surface(restore_target) ||
+			!client_surface(restore_target)->mapped ||
+			!VISIBLEON(restore_target, server.selected_monitor)) {
+			restore_target = client_focus_top(server.selected_monitor);
+		}
+
+		if (client_surface(c) == server.seat->keyboard_state.focused_surface) {
+			client_focus(restore_target, 1);
+		}
+#ifdef XWAYLAND
+		else if (was_interactive_popup && restore_target &&
+				 client_is_x11(restore_target) &&
+				 !xwayland_has_active_unmanaged_popup()) {
+			client_reassert_xwayland_focus(restore_target);
+		}
+#endif
 	} else {
 
 		client_group_detach(c);
@@ -2846,6 +2995,7 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 		wl_list_remove(&c->destroy_decoration.link);
 		wl_list_remove(&c->set_decoration_mode.link);
 	}
+	client_unlink_list(c);
 	switcher_remove_client(c);
 	workspace_overview_client_removed(c);
 	pointer_client_destroyed(c);
@@ -3418,7 +3568,7 @@ void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus) {
 							  true); /* This will call arrange(c->mon) */
 	}
 
-	if (focus && !client_is_x11_popup(c)) {
+	if (focus && !(client_is_x11_popup(c) && client_should_ignore_focus(c))) {
 		client_focus(client_focus_top(server.selected_monitor), 1);
 	}
 }
@@ -5089,6 +5239,7 @@ void handle_new_xwayland_surface(struct wl_listener *listener, void *data) {
 	c->animation_type_close = ANIM_TYPE_UNSET;
 	c->surface.xwayland = xsurface;
 	c->type = X11;
+	wl_list_init(&c->link);
 	/* Listen to the various events it can emit */
 	LISTEN(&xsurface->events.associate, &c->associate,
 		   handle_xwayland_surface_associate);

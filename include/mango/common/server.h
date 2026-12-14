@@ -59,6 +59,7 @@ struct MangoServer {
 	struct wlr_xdg_decoration_manager_v1 *decoration_manager;
 	struct wl_list clients;		/* tiling order */
 	struct wl_list focus_stack; /* focus order */
+	struct wl_list unmanaged_clients;
 	struct wl_list fadeout_clients;
 	struct wl_list fadeout_layers;
 	struct wlr_idle_notifier_v1 *idle_notifier;
