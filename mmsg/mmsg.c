@@ -53,6 +53,7 @@ static void usage(void) {
 	printf("       dispatch tag-rename,2,my project\n");
 	printf("       dispatch tag-rename,2,my project,eDP-1\n");
 	printf("       dispatch tag-rename,2,\n");
+	printf("       dispatch view,<name>[,<monitor>]\n");
 	printf("       dispatch togglefloating\n");
 	printf("       dispatch movewin,10,100\n");
 	printf("       dispatch movewin,10,100 client,4\n");

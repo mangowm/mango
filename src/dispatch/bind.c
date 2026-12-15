@@ -40,9 +40,66 @@
 #include <wlr/types/wlr_seat.h>
 #include <wordexp.h>
 
+/* Return the 1-based tag called name on monitor m, or 0 if there is none. */
+static uint32_t tag_on_monitor(const char *name, Monitor *m) {
+	uint32_t tag;
+
+	for (tag = 1; tag <= (uint32_t)config.tag_num; tag++) {
+		if (strcmp(get_name_from_tag(tag, m), name) == 0)
+			return tag;
+	}
+	return 0;
+}
+
+/* Find the tag called name. With mon_spec only the matching monitor is
+ * searched; without it the selected monitor goes first, then the others. */
+static uint32_t find_tag_by_name(const char *name, const char *mon_spec,
+								 Monitor **mon) {
+	Monitor *m;
+	uint32_t tag;
+
+	if (mon_spec && *mon_spec) {
+		wl_list_for_each(m, &server.monitors, link) {
+			if (match_monitor_spec((char *)mon_spec, m) &&
+				(tag = tag_on_monitor(name, m))) {
+				*mon = m;
+				return tag;
+			}
+		}
+		return 0;
+	}
+
+	if ((tag = tag_on_monitor(name, server.selected_monitor))) {
+		*mon = server.selected_monitor;
+		return tag;
+	}
+	wl_list_for_each(m, &server.monitors, link) {
+		if (m != server.selected_monitor && m->wlr_output->enabled &&
+			(tag = tag_on_monitor(name, m))) {
+			*mon = m;
+			return tag;
+		}
+	}
+	return 0;
+}
+
 int32_t bind_to_view(const Arg *arg) {
+	Arg named;
+
 	if (!server.selected_monitor)
 		return 0;
+
+	if (arg->v) {
+		Monitor *m;
+		uint32_t tag = find_tag_by_name(arg->v, arg->v2, &m);
+
+		if (!tag)
+			return 0;
+		if (m != server.selected_monitor)
+			focus_monitor(&(Arg){.v = m->wlr_output->name, .i = UNDIR});
+		named = (Arg){.ui = 1 << (tag - 1), .i = 0};
+		arg = &named;
+	}
 	uint32_t target = arg->ui;
 
 	if (config.view_current_to_back &&
