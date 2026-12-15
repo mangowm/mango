@@ -496,9 +496,10 @@ char *combine_args_until_empty(char *values[], int count) {
 	return combined;
 }
 
-/* True for arguments made only of digits, '|' and spaces (a tag mask). */
+/* True for arguments made only of digits, '|', '-' and spaces (a tag mask,
+ * "00" or "-1"). Anything else is a tag name. */
 static bool is_tag_mask_str(const char *s) {
-	return strspn(s, "0123456789| \t") == strlen(s);
+	return strspn(s, "0123456789|- \t") == strlen(s);
 }
 
 FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
