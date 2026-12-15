@@ -361,6 +361,55 @@ int32_t client_is_unmanaged(Client *c) {
 #endif
 	return 0;
 }
+
+#ifdef XWAYLAND
+static bool client_is_same_xwayland_app(Client *first, Client *second) {
+	if (!first || !second || !client_is_x11(first) || !client_is_x11(second))
+		return false;
+
+	if (client_get_parent(first) == second ||
+		client_get_parent(second) == first)
+		return true;
+
+	if (first->surface.xwayland->pid > 0 &&
+		first->surface.xwayland->pid == second->surface.xwayland->pid)
+		return true;
+
+	if (first->surface.xwayland->class && second->surface.xwayland->class &&
+		strcmp(first->surface.xwayland->class,
+			   second->surface.xwayland->class) == 0)
+		return true;
+
+	return false;
+}
+#endif
+
+bool xwayland_popup_blocks_sloppy_focus(Client *hovered_client) {
+#ifdef XWAYLAND
+	Client *focused_client =
+		server.selected_monitor ? server.selected_monitor->sel : NULL;
+	if (!focused_client || !hovered_client ||
+		focused_client == hovered_client || focused_client->iskilling ||
+		!focused_client->isfloating || hovered_client->isfloating ||
+		!client_is_x11(focused_client) || !client_is_x11(hovered_client))
+		return false;
+
+	struct wlr_surface *focused_surface = client_surface(focused_client);
+	if (!focused_surface || !focused_surface->mapped)
+		return false;
+
+	bool is_popup_or_undecorated =
+		client_is_x11_popup(focused_client) ||
+		focused_client->surface.xwayland->decorations !=
+			WLR_XWAYLAND_SURFACE_DECORATIONS_ALL;
+
+	return is_popup_or_undecorated &&
+		   client_is_same_xwayland_app(focused_client, hovered_client);
+#else
+	(void)hovered_client;
+	return false;
+#endif
+}
 void client_notify_enter(struct wlr_surface *s, struct wlr_keyboard *kb) {
 	if (!kb) {
 		mango_seat_keyboard_notify_enter(server.seat, s, NULL, 0, NULL);
