@@ -45,7 +45,14 @@ static void usage(void) {
 	printf("     <func> and arguments are separated by commas.\n");
 	printf("     Add 'client,<id>' at the beginning or end to target a "
 		   "specific client.\n");
+	printf("     tag-rename,<tag>,<name>[,<monitor>]\n");
+	printf("        Rename a tag (empty name resets it; without a monitor it "
+		   "applies to all)\n");
 	printf("     Examples:\n");
+	printf("       dispatch tag-rename,<tag>,<name>[,<monitor>]\n");
+	printf("       dispatch tag-rename,2,my project\n");
+	printf("       dispatch tag-rename,2,my project,eDP-1\n");
+	printf("       dispatch tag-rename,2,\n");
 	printf("       dispatch togglefloating\n");
 	printf("       dispatch movewin,10,100\n");
 	printf("       dispatch movewin,10,100 client,4\n");

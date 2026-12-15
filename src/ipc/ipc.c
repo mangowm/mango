@@ -128,6 +128,7 @@ cJSON *build_tags_json(Monitor *m) {
 		}
 		cJSON *tag_obj = cJSON_CreateObject();
 		cJSON_AddNumberToObject(tag_obj, "index", tag);
+		cJSON_AddStringToObject(tag_obj, "name", get_name_from_tag(tag, m));
 		cJSON_AddBoolToObject(tag_obj, "is_active", is_active);
 		cJSON_AddBoolToObject(tag_obj, "is_urgent", is_urgent);
 		cJSON_AddStringToObject(tag_obj, "layout",

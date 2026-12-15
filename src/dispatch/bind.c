@@ -2287,6 +2287,27 @@ int32_t tag_cross_monitor(const Arg *arg) {
 	return 0;
 }
 
+/* arg->ui: tag (1-based), arg->v: name ("" resets), arg->v2: monitor spec
+ * (NULL or "" = all monitors). */
+int32_t tag_rename(const Arg *arg) {
+	Monitor *m;
+
+	if (arg->ui < 1 || arg->ui > (uint32_t)config.tag_num || !arg->v)
+		return 0;
+
+	wl_list_for_each(m, &server.monitors, link) {
+		if (arg->v2 && *(char *)arg->v2 &&
+			!match_monitor_spec((char *)arg->v2, m))
+			continue;
+		set_tag_name(arg->ui, arg->v, m);
+		ipc_notify_tags(m);
+	}
+	ipc_notify_all_tags();
+	// Waybar's mango module only listens to "watch all-monitors".
+	ipc_notify_all_monitors();
+	return 0;
+}
+
 int32_t combo_view(const Arg *arg) {
 	uint32_t newtags = arg->ui & TAGMASK;
 

@@ -822,6 +822,11 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		func = tag_cross_monitor;
 		(*arg).ui = parse_tag_mask(arg_value);
 		(*arg).v = strdup(arg_value2);
+	} else if (strcmp(func_name, "tag-rename") == 0) {
+		func = tag_rename;
+		(*arg).ui = atoi(arg_value);
+		(*arg).v = strdup(arg_value2);
+		(*arg).v2 = arg_value3[0] ? strdup(arg_value3) : NULL;
 	} else if (strcmp(func_name, "toggletag") == 0) {
 		func = toggle_tag;
 		(*arg).ui = parse_tag_mask(arg_value);
