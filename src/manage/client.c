@@ -3766,8 +3766,7 @@ void clear_fullscreen_for_incoming_tiled_client(Client *incoming) {
 void clear_fullscreen_flag(Client *c) {
 	uint32_t id = c->mon->pertag->ltidxs[get_client_tag_idx(c)]->id;
 
-	if (!c->isfloating && (id == SCROLLER || id == VERTICAL_SCROLLER ||
-						   (id == MONOCLE && config.monocle_tab_mode))) {
+	if (!c->isfloating && (id == SCROLLER || id == VERTICAL_SCROLLER)) {
 		return;
 	}
 
