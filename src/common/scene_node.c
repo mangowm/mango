@@ -62,6 +62,54 @@ bool mango_scene_node_get_ignore_hit(struct wlr_scene_node *node) {
 	return ((MangoSceneNode *)node->data)->ignore_hit;
 }
 
+void mango_scene_buffer_set_geometry(struct wlr_scene_buffer *buffer,
+									 bool enabled, int32_t x, int32_t y,
+									 const struct wlr_fbox *src, int32_t width,
+									 int32_t height,
+									 enum wlr_scale_filter_mode filter_mode) {
+	if (!buffer || !src || width <= 0 || height <= 0) {
+		return;
+	}
+
+	bool enabled_changed = buffer->node.enabled != enabled;
+	bool position_changed = buffer->node.x != x || buffer->node.y != y;
+	bool source_changed = !wlr_fbox_equal(&buffer->src_box, src);
+	bool size_changed =
+		buffer->dst_width != width || buffer->dst_height != height;
+	bool filter_changed = buffer->filter_mode != filter_mode;
+
+	if (enabled_changed) {
+		buffer->node.x = x;
+		buffer->node.y = y;
+		buffer->src_box = *src;
+		buffer->dst_width = width;
+		buffer->dst_height = height;
+		buffer->filter_mode = filter_mode;
+		wlr_scene_node_set_enabled(&buffer->node, enabled);
+	} else if (position_changed) {
+		buffer->src_box = *src;
+		buffer->dst_width = width;
+		buffer->dst_height = height;
+		buffer->filter_mode = filter_mode;
+		wlr_scene_node_set_position(&buffer->node, x, y);
+	} else if (size_changed) {
+		buffer->node.x = x;
+		buffer->node.y = y;
+		buffer->src_box = *src;
+		buffer->filter_mode = filter_mode;
+		wlr_scene_buffer_set_dest_size(buffer, width, height);
+	} else if (source_changed) {
+		buffer->node.x = x;
+		buffer->node.y = y;
+		buffer->dst_width = width;
+		buffer->dst_height = height;
+		buffer->filter_mode = filter_mode;
+		wlr_scene_buffer_set_source_box(buffer, src);
+	} else if (filter_changed) {
+		wlr_scene_buffer_set_filter_mode(buffer, filter_mode);
+	}
+}
+
 /* Size of a scene node, mirroring wlroots' internal scene_node_get_size() for
  * the node kinds that can actually take pointer input. */
 static void scene_node_size(struct wlr_scene_node *node, int32_t *width,

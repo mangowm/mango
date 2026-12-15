@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <wayland-server-core.h>
+#include <wlr/types/wlr_scene.h>
 
 struct wlr_scene_node;
 
@@ -39,5 +40,11 @@ bool mango_scene_node_get_ignore_hit(struct wlr_scene_node *node);
 struct wlr_scene_node *mango_scene_node_at(struct wlr_scene_node *node,
 										   double lx, double ly, double *nx,
 										   double *ny);
+
+void mango_scene_buffer_set_geometry(struct wlr_scene_buffer *buffer,
+									 bool enabled, int32_t x, int32_t y,
+									 const struct wlr_fbox *src, int32_t width,
+									 int32_t height,
+									 enum wlr_scale_filter_mode filter_mode);
 
 #endif
