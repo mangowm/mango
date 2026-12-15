@@ -252,6 +252,9 @@ struct Client {
 	bool is_surface_hidden;
 	/* last subsurface-tree clip installed for a native Wayland client */
 	struct wlr_box surface_clip;
+	struct wl_list wayland_scale_surfaces;
+	struct wlr_box wayland_scale_view;
+	bool wayland_scale_active;
 	/* temporarily hidden while workspace overview renders offscreen previews */
 	bool wsov_hidden;
 };
