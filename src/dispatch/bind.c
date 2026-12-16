@@ -2336,6 +2336,19 @@ int32_t zoom(const Arg *arg) {
 int32_t setoption(const Arg *arg) {
 	parse_option(&config, arg->v, arg->v2, 0);
 	override_config();
+
+	if (arg->v && (strcmp(arg->v, "focus_color") == 0 ||
+				   strcmp(arg->v, "border_color") == 0 ||
+				   strcmp(arg->v, "focuscolor") == 0 ||
+				   strcmp(arg->v, "bordercolor") == 0)) {
+		Client *c;
+		wl_list_for_each(c, &server.clients, link) {
+			if (c && !c->iskilling)
+				client_update_border_color(c);
+		}
+		return 0;
+	}
+
 	reset_option();
 	return 0;
 }
