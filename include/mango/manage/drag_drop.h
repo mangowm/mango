@@ -14,6 +14,8 @@ bool client_drag_card_active(const Client *c);
 void client_drag_card_layout(Client *c);
 
 bool client_drag_begin(Client *c, double x, double y);
+void client_drag_prepare_move(Client *c);
+void client_drag_restore_state(Client *c);
 void client_drag_motion(Client *c, double x, double y, bool wsov_drop_target);
 void client_drag_motion_wsov(double x, double y);
 bool client_drag_finish_on_group(Client *c, double x, double y);
