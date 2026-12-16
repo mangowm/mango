@@ -173,6 +173,40 @@ static int32_t client_close_animation_type(const Client *c) {
 			   : config.animation_type_close;
 }
 
+static struct wlr_box slide_offset(int32_t edge, const struct wlr_box *box,
+								   const struct wlr_box *area) {
+	if (edge == UNDIR) {
+		const int32_t edges[4] = {DOWN, RIGHT, UP, LEFT};
+		const int32_t distances[4] = {
+			area->y + area->height - box->y,
+			area->x + area->width - box->x,
+			box->y + box->height - area->y,
+			box->x + box->width - area->x,
+		};
+		int32_t closest = distances[0];
+		edge = edges[0];
+		for (int i = 1; i < 4; i++) {
+			if (distances[i] < closest) {
+				closest = distances[i];
+				edge = edges[i];
+			}
+		}
+	}
+
+	switch (edge) {
+	case UP:
+		return (struct wlr_box){.y = area->y - (box->y + box->height)};
+	case DOWN:
+		return (struct wlr_box){.y = area->y + area->height - box->y};
+	case LEFT:
+		return (struct wlr_box){.x = area->x - (box->x + box->width)};
+	case RIGHT:
+		return (struct wlr_box){.x = area->x + area->width - box->x};
+	default:
+		return (struct wlr_box){0};
+	}
+}
+
 bool client_animations_enabled(const Client *c) {
 	if (c && c->no_animation)
 		return false;
@@ -266,11 +300,6 @@ void set_overview_enter_animation(Client *c) {
 }
 
 void set_client_open_animation(Client *c, struct wlr_box geo) {
-	int32_t slide_direction;
-	int32_t horizontal, horizontal_value;
-	int32_t vertical, vertical_value;
-	int32_t special_direction;
-	int32_t center_x, center_y;
 	int32_t type = client_open_animation_type(c);
 
 	if (type == ANIM_TYPE_NONE || c->animation.duration == 0) {
@@ -290,54 +319,11 @@ void set_client_open_animation(Client *c, struct wlr_box geo) {
 			geo.y + (geo.height - c->animainit_geom.height) / 2;
 		return;
 	} else {
-		special_direction = is_special_animation_rule(c);
-		center_x = c->geom.x + c->geom.width / 2;
-		center_y = c->geom.y + c->geom.height / 2;
-		if (special_direction == UNDIR) {
-			horizontal = c->mon->w.x + c->mon->w.width - center_x <
-								 center_x - c->mon->w.x
-							 ? RIGHT
-							 : LEFT;
-			horizontal_value = horizontal == LEFT
-								   ? center_x - c->mon->w.x
-								   : c->mon->w.x + c->mon->w.width - center_x;
-			vertical = c->mon->w.y + c->mon->w.height - center_y <
-							   center_y - c->mon->w.y
-						   ? DOWN
-						   : UP;
-			vertical_value = vertical == UP
-								 ? center_y - c->mon->w.y
-								 : c->mon->w.y + c->mon->w.height - center_y;
-			slide_direction =
-				horizontal_value < vertical_value ? horizontal : vertical;
-		} else {
-			slide_direction = special_direction;
-		}
-		c->animainit_geom.width = c->geom.width;
-		c->animainit_geom.height = c->geom.height;
-		switch (slide_direction) {
-		case UP:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y = c->mon->m.y - c->geom.height;
-			break;
-		case DOWN:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y =
-				c->geom.y + c->mon->m.height - (c->geom.y - c->mon->m.y);
-			break;
-		case LEFT:
-			c->animainit_geom.x = c->mon->m.x - c->geom.width;
-			c->animainit_geom.y = c->geom.y;
-			break;
-		case RIGHT:
-			c->animainit_geom.x =
-				c->geom.x + c->mon->m.width - (c->geom.x - c->mon->m.x);
-			c->animainit_geom.y = c->geom.y;
-			break;
-		default:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y = 0 - c->geom.height;
-		}
+		const struct wlr_box offset =
+			slide_offset(is_special_animation_rule(c), &c->geom, &c->mon->m);
+		c->animainit_geom = c->geom;
+		c->animainit_geom.x += offset.x;
+		c->animainit_geom.y += offset.y;
 	}
 }
 
@@ -1753,11 +1739,10 @@ void init_fadeout_client(Client *c) {
 		fadeout_client->current.width = 0;
 		fadeout_client->current.height = 0;
 	} else if (client_close_animation_type(c) == ANIM_TYPE_SLIDE) {
-		fadeout_client->current.y =
-			c->geom.y + c->geom.height / 2 >= c->mon->m.y + c->mon->m.height / 2
-				? c->mon->m.y + c->mon->m.height - c->animation.current.y
-				: c->mon->m.y - c->geom.height - c->animation.current.y;
-		fadeout_client->current.x = 0;
+		const struct wlr_box offset =
+			slide_offset(UNDIR, &fadeout_client->current, &c->mon->m);
+		fadeout_client->current.x = offset.x;
+		fadeout_client->current.y = offset.y;
 	} else {
 		fadeout_client->current.y =
 			(fadeout_client->geom.height -
