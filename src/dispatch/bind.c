@@ -958,7 +958,8 @@ int32_t set_layout(const Arg *arg) {
 			server.selected_monitor->pertag
 				->ltidxs[get_mon_curtag(server.selected_monitor)] =
 				&layouts[jk];
-			clear_fullscreen_and_maximized_state(server.selected_monitor);
+			clear_visible_fullscreen_and_maximize_screen_state(
+				server.selected_monitor);
 			arrange(server.selected_monitor, false, false);
 			printstatus(IPC_WATCH_ARRANGGE);
 			return 0;
@@ -1504,7 +1505,8 @@ int32_t switch_layout(const Arg *arg) {
 				break;
 			}
 		}
-		clear_fullscreen_and_maximized_state(server.selected_monitor);
+		clear_visible_fullscreen_and_maximize_screen_state(
+			server.selected_monitor);
 		arrange(server.selected_monitor, false, false);
 		printstatus(IPC_WATCH_ARRANGGE);
 		return 0;
@@ -1515,7 +1517,8 @@ int32_t switch_layout(const Arg *arg) {
 				   server.selected_monitor->pertag->ltidxs[tag]->name) == 0) {
 			server.selected_monitor->pertag->ltidxs[tag] =
 				jk == LENGTH(layouts) - 1 ? &layouts[0] : &layouts[jk + 1];
-			clear_fullscreen_and_maximized_state(server.selected_monitor);
+			clear_visible_fullscreen_and_maximize_screen_state(
+				server.selected_monitor);
 			arrange(server.selected_monitor, false, false);
 			printstatus(IPC_WATCH_ARRANGGE);
 			return 0;
@@ -1590,7 +1593,6 @@ int32_t tag_monitor(const Arg *arg) {
 }
 
 int32_t tag_silent(const Arg *arg) {
-	Client *fc = NULL;
 	Client *target_client =
 		arg->tc
 			? arg->tc
@@ -1602,12 +1604,6 @@ int32_t tag_silent(const Arg *arg) {
 	target_client->tags =
 		(arg->ui & TAG0_MASK) ? TAG0_MASK : (arg->ui & TAGMASK);
 	client_reparent_group(target_client);
-	wl_list_for_each(fc, &server.clients, link) {
-		if (fc && fc != target_client && target_client->tags & fc->tags &&
-			ISFULLSCREEN(fc) && !target_client->isfloating) {
-			clear_fullscreen_flag(fc);
-		}
-	}
 	client_focus(client_focus_top(server.selected_monitor), 1);
 	arrange(target_client->mon, false, false);
 	return 0;
