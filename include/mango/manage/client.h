@@ -253,7 +253,10 @@ struct Client {
 	/* last subsurface-tree clip installed for a native Wayland client */
 	struct wlr_box surface_clip;
 	struct wl_list wayland_scale_surfaces;
+	/* full animated content rect, in scene-surface coordinates */
 	struct wlr_box wayland_scale_view;
+	/* visible part, in root-surface coordinates */
+	struct wlr_box wayland_scale_clip;
 	bool wayland_scale_active;
 	/* temporarily hidden while workspace overview renders offscreen previews */
 	bool wsov_hidden;

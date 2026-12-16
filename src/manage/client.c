@@ -549,15 +549,14 @@ void client_update_xwayland_clip(Client *c, struct wlr_box *clip) {
 			.width = (float)clip->width * scale,
 			.height = (float)clip->height * scale,
 		};
-		bool zoom_like = clip->x == 0 && clip->y == 0 &&
-						 clip->width == current_w &&
-						 clip->height == current_h &&
-						 (clip->width < inner_w || clip->height < inner_h);
-		if (zoom_like) {
-			src.x = 0;
-			src.y = 0;
-			src.width = buf->width;
-			src.height = buf->height;
+		if (client_animation_needs_scale(c) && current_w > 0 &&
+			current_h > 0) {
+			src = (struct wlr_fbox){
+				.x = (double)clip->x * buf->width / current_w,
+				.y = (double)clip->y * buf->height / current_h,
+				.width = (double)clip->width * buf->width / current_w,
+				.height = (double)clip->height * buf->height / current_h,
+			};
 		}
 		/* Clamps to the physical buffer bounds to prevent out-of-range
 		 * sampling. */
