@@ -43,7 +43,9 @@ void client_set_drop_area_color(Client *c);
 void client_set_drop_area(Client *c);
 
 /* ---------- central rendering entry point ---------- */
-void client_set_clip(Client *c, float factor);
+void client_set_clip(Client *c);
+void client_init_wayland_surface_scaling(Client *c);
+void client_cleanup_wayland_surface_scaling(Client *c);
 void client_animation_set_progress(Client *c, double p);
 void client_animation_resume(Client *c, double remaining);
 void fadeout_client_animation_next_tick(Client *c);

@@ -55,10 +55,7 @@ struct mango_opacity_animation {
 typedef struct {
 	float width_scale;
 	float height_scale;
-	int32_t width;
-	int32_t height;
 	struct fx_corner_radii corner_location;
-	bool should_scale;
 } BufferData;
 
 typedef struct SnapshotMetadata {
