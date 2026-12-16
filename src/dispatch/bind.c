@@ -2348,9 +2348,10 @@ int32_t tag_cross_monitor(const Arg *arg) {
  * (NULL or "" = all monitors). */
 int32_t tag_rename(const Arg *arg) {
 	Monitor *m;
+	bool renamed = false;
 
 	if (arg->ui < 1 || arg->ui > (uint32_t)config.tag_num || !arg->v)
-		return 0;
+		return -1;
 
 	wl_list_for_each(m, &server.monitors, link) {
 		if (arg->v2 && *(char *)arg->v2 &&
@@ -2358,7 +2359,10 @@ int32_t tag_rename(const Arg *arg) {
 			continue;
 		set_tag_name(arg->ui, arg->v, m);
 		ipc_notify_tags(m);
+		renamed = true;
 	}
+	if (!renamed)
+		return -1;
 	ipc_notify_all_tags();
 	// Waybar's mango module only listens to "watch all-monitors".
 	ipc_notify_all_monitors();

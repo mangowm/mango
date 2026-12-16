@@ -86,6 +86,8 @@ Renames a tag (workspace) at runtime.
 | `name` | New name, up to 63 bytes, spaces allowed. Empty restores the default (the tag number). |
 | `monitor` | Optional monitor name, make, model or serial. Without it the name applies to all monitors. |
 
+It returns an error if `tag` is not a number between 1 and the number of tags, or if `monitor` matches no monitor.
+
 Bars using `ext-workspace` update immediately, and `watch tags` / `watch all-tags` subscribers receive the new `name`. Names are not kept across restarts or config reloads, so for permanent names use the `name` option of `tag_rule` (e.g. `tag_rule=id:1,name:web`) instead of, or together with, your autostart script. It can also be used in key bindings, e.g. `bind=SUPER,F2,tag-rename,1,web`.
 
 ```bash

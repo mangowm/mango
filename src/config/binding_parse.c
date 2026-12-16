@@ -837,8 +837,14 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).ui = parse_tag_mask(arg_value);
 		(*arg).v = strdup(arg_value2);
 	} else if (strcmp(func_name, "tag-rename") == 0) {
+		char *end;
+		long tag = strtol(arg_value, &end, 10);
+
+		// The range is checked when the function runs, once tag_num is known
+		if (end == arg_value || *end != '\0' || tag < 1)
+			return NULL;
 		func = tag_rename;
-		(*arg).ui = atoi(arg_value);
+		(*arg).ui = tag;
 		(*arg).v = strdup(arg_value2);
 		(*arg).v2 = arg_value3[0] ? strdup(arg_value3) : NULL;
 	} else if (strcmp(func_name, "toggletag") == 0) {
