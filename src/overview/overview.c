@@ -1,5 +1,6 @@
 #include "mango/overview/overview.h"
 #include "mango/animation/client.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/draw/text-node.h"
@@ -224,10 +225,8 @@ void overview_layout_card(Client *c) {
 			wlr_scene_node_set_enabled(&entry->buffer->node, false);
 			continue;
 		}
-		wlr_scene_node_set_enabled(&entry->buffer->node, true);
-		wlr_scene_node_set_position(&entry->buffer->node, cx0, cy0);
-		wlr_scene_buffer_set_dest_size(entry->buffer, cw, ch);
-		wlr_scene_buffer_set_source_box(entry->buffer, &src);
+		mango_scene_buffer_set_geometry(entry->buffer, true, cx0, cy0, &src, cw,
+										ch, entry->buffer->filter_mode);
 	}
 
 	if (server.active_capture_count > 0 && c->shield_when_capture &&
