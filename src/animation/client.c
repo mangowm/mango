@@ -32,6 +32,7 @@
 struct wayland_scale_data {
 	Client *client;
 	struct wlr_box view;
+	struct wlr_box clip;
 	double scale_x;
 	double scale_y;
 	float output_scale;
@@ -949,7 +950,8 @@ static void wayland_buffer_apply_scale(struct wlr_scene_buffer *buffer,
 		scaled.height = 1;
 
 	struct wlr_box visible;
-	if (!wlr_box_intersection(&visible, &scaled, &scale->view)) {
+	if (!wlr_box_intersection(&visible, &scaled, &scale->view) ||
+		!wlr_box_intersection(&visible, &visible, &scale->clip)) {
 		wlr_scene_node_set_enabled(&buffer->node, false);
 		return;
 	}
@@ -1087,9 +1089,10 @@ static void client_set_surface_clip(Client *c, const struct wlr_box *clip) {
 }
 
 static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
+									  const struct wlr_box *clip,
 									  struct wayland_scale_data *scale) {
 	if (!c || !c->scene_surface || !c->surface.xdg || !view ||
-		wlr_box_empty(view))
+		!clip || wlr_box_empty(view) || wlr_box_empty(clip))
 		return false;
 	struct wlr_box geometry = c->surface.xdg->geometry;
 	if (geometry.width <= 0 || geometry.height <= 0)
@@ -1105,6 +1108,7 @@ static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
 	*scale = (struct wayland_scale_data){
 		.client = c,
 		.view = *view,
+		.clip = *clip,
 		.scale_x = (double)view->width / geometry.width,
 		.scale_y = (double)view->height / geometry.height,
 		.output_scale = output_scale,
@@ -1136,8 +1140,13 @@ static void client_replay_wayland_surface(struct wayland_scale_surface *state) {
 		return;
 	}
 
+	struct wlr_box geometry = c->surface.xdg->geometry;
+	struct wlr_box view_clip = c->wayland_scale_clip;
+	view_clip.x -= geometry.x;
+	view_clip.y -= geometry.y;
 	struct wayland_scale_data scale;
-	if (!client_wayland_scale_data(c, &c->wayland_scale_view, &scale))
+	if (!client_wayland_scale_data(c, &c->wayland_scale_view,
+								   &view_clip, &scale))
 		return;
 
 	int32_t parent_x = 0;
@@ -1154,40 +1163,45 @@ static void client_update_wayland_clip(Client *c, const struct wlr_box *clip) {
 		return;
 
 	struct wlr_box geometry = c->surface.xdg->geometry;
-	int32_t current_w = c->animation.current.width - 2 * (int32_t)c->bw;
-	int32_t current_h = c->animation.current.height - 2 * (int32_t)c->bw;
-	int32_t inner_w = c->geom.width - 2 * (int32_t)c->bw;
-	int32_t inner_h = c->geom.height - 2 * (int32_t)c->bw;
-	bool zoom_like = geometry.width > 0 && geometry.height > 0 &&
-					 !wlr_box_empty(clip) && clip->width == current_w &&
-					 clip->height == current_h && clip->x == geometry.x &&
-					 clip->y == geometry.y &&
-					 (clip->width != inner_w || clip->height != inner_h);
+	bool needs_scale = geometry.width > 0 && geometry.height > 0 &&
+					   !wlr_box_empty(clip) &&
+					   client_animation_needs_scale(c);
 
-	if (!zoom_like) {
+	if (!needs_scale) {
 		bool was_active = c->wayland_scale_active;
 		c->wayland_scale_active = false;
 		c->wayland_scale_view = (struct wlr_box){0};
+		c->wayland_scale_clip = (struct wlr_box){0};
 		if (was_active)
 			wayland_scene_tree_reset_filter(c->scene_surface);
 		client_set_surface_clip(c, clip);
 		return;
 	}
 
+	/*
+	 * Scale against the full animated content rect. The visible clip may be
+	 * smaller when the window is partially outside its output, but must not
+	 * change the content scale.
+	 */
 	struct wlr_box view = {
+		.width = c->animation.current.width - 2 * (int32_t)c->bw,
+		.height = c->animation.current.height - 2 * (int32_t)c->bw,
+	};
+	struct wlr_box view_clip = {
 		.x = clip->x - geometry.x,
 		.y = clip->y - geometry.y,
 		.width = clip->width,
 		.height = clip->height,
 	};
 	struct wayland_scale_data scale;
-	if (!client_wayland_scale_data(c, &view, &scale))
+	if (!client_wayland_scale_data(c, &view, &view_clip, &scale))
 		return;
 
 	if (!wlr_box_empty(&c->surface_clip))
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, NULL);
 	c->wayland_scale_active = true;
 	c->wayland_scale_view = view;
+	c->wayland_scale_clip = *clip;
 	wayland_scale_scene_tree(c->scene_surface, 0, 0, &scale);
 	c->surface_clip = (struct wlr_box){0};
 }
@@ -1195,10 +1209,7 @@ static void client_update_wayland_clip(Client *c, const struct wlr_box *clip) {
 static void client_replay_wayland_client(Client *c) {
 	if (!c || !c->wayland_scale_active || !c->surface.xdg)
 		return;
-	struct wlr_box geometry = c->surface.xdg->geometry;
-	struct wlr_box clip = c->wayland_scale_view;
-	clip.x += geometry.x;
-	clip.y += geometry.y;
+	struct wlr_box clip = c->wayland_scale_clip;
 	client_update_wayland_clip(c, &clip);
 }
 
@@ -1275,7 +1286,13 @@ void client_init_wayland_surface_scaling(Client *c) {
 		return;
 	c->wayland_scale_active = false;
 	c->wayland_scale_view = (struct wlr_box){0};
+	c->wayland_scale_clip = (struct wlr_box){0};
 	wayland_scale_surface_collect(c->scene_surface, c);
+}
+
+bool client_animation_needs_scale(const Client *c) {
+	return c && (c->animainit_geom.width != c->geom.width ||
+				 c->animainit_geom.height != c->geom.height);
 }
 
 void client_cleanup_wayland_surface_scaling(Client *c) {
@@ -1285,6 +1302,7 @@ void client_cleanup_wayland_surface_scaling(Client *c) {
 	bool was_active = c->wayland_scale_active;
 	c->wayland_scale_active = false;
 	c->wayland_scale_view = (struct wlr_box){0};
+	c->wayland_scale_clip = (struct wlr_box){0};
 	struct wayland_scale_surface *state;
 	struct wayland_scale_surface *tmp;
 	wl_list_for_each_safe(state, tmp, &c->wayland_scale_surfaces, link) {
@@ -1564,11 +1582,14 @@ static void client_set_animated_geometry(Client *c, struct wlr_box box) {
 		 * neighboring output is hidden before the node moves. The final clip is
 		 * applied afterward, relaxing it to the correct visible region.
 		 */
-		if (sx == new_sx && sy == new_sy && !wlr_box_empty(&c->surface_clip) &&
+		const struct wlr_box *current_clip =
+			c->wayland_scale_active ? &c->wayland_scale_clip
+									: &c->surface_clip;
+		if (sx == new_sx && sy == new_sy && !wlr_box_empty(current_clip) &&
 			wlr_box_intersection(&safe_mon, &old_mon, &new_mon) &&
-			wlr_box_intersection(&bridge, &c->surface_clip, &safe_mon)) {
+			wlr_box_intersection(&bridge, current_clip, &safe_mon)) {
 			client_update_wayland_clip(c, &bridge);
-		} else if (!c->wayland_scale_active) {
+		} else {
 			c->is_surface_hidden = true;
 			client_update_visibility(c);
 		}
