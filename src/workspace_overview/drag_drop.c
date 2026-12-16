@@ -1174,7 +1174,6 @@ void wsov_finish_drop(double x, double y) {
 		client_view_on_monitor(&(Arg){.ui = target_bit}, false, wsov.mon,
 							   false);
 	wsov_restore_drag_floating();
-	clear_fullscreen_for_incoming_tiled_client(c);
 	if (over_client &&
 		(over_client->isfullscreen || over_client->ismaximizescreen)) {
 		if (over_client->isfullscreen)

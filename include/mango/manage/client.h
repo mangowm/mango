@@ -438,11 +438,9 @@ void reset_maximizescreen_size(Client *c);
 void set_minimized(Client *c);
 void unminimize(Client *c);
 void exit_scroller_stack(Client *c);
-void clear_fullscreen_and_maximized_state(Monitor *m);
-void clear_fullscreen_for_incoming_tiled_client(Client *incoming);
+void clear_visible_fullscreen_and_maximize_screen_state(Monitor *m);
 
-/* Clears the fullscreen flag and restores the border zeroed at fullscreen. */
-void clear_fullscreen_flag(Client *c);
+void clear_fullscreen_and_maximize_screen_state(Client *c);
 void client_pending_fullscreen_state(Client *c, int32_t isfullscreen);
 void client_pending_maximized_state(Client *c, int32_t ismaximized);
 void client_pending_minimized_state(Client *c, int32_t isminimized);
