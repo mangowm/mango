@@ -889,6 +889,15 @@ void client_set_drop_area(Client *c) {
 		return;
 	}
 
+	/* Fullscreen and maximized windows accept a drop as one whole target,
+	 * matching workspace overview's drop behavior. */
+	if (c->isfullscreen || c->ismaximizescreen) {
+		c->drop_direction = UNDIR;
+		wlr_scene_node_set_position(&c->droparea->node, bw, bw);
+		wlr_scene_rect_set_size(c->droparea, client_width, client_height);
+		return;
+	}
+
 	double rel_x = server.cursor->x - c->geom.x - bw;
 	double rel_y = server.cursor->y - c->geom.y - bw;
 	const Layout *cur_layout = c->mon->pertag->ltidxs[get_client_tag_idx(c)];

@@ -169,6 +169,42 @@ static void client_drag_begin_floating(Client *c) {
 	set_size_per(c->mon, c, false);
 }
 
+void client_drag_prepare_move(Client *c) {
+	if (!c || !c->mon || c->isfloating)
+		return;
+
+	c->drag_was_fullscreen = c->isfullscreen;
+	c->drag_was_maximizescreen = c->ismaximizescreen;
+	if (!c->drag_was_fullscreen && !c->drag_was_maximizescreen)
+		return;
+
+	c->drag_state_saved = true;
+	if (c->isfullscreen)
+		client_set_fullscreen(c, 0, false);
+	if (c->ismaximizescreen)
+		client_set_maximize_screen(c, 0, false);
+}
+
+void client_drag_restore_state(Client *c) {
+	if (!c || !c->drag_state_saved)
+		return;
+
+	bool was_fullscreen = c->drag_was_fullscreen;
+	bool was_maximizescreen = c->drag_was_maximizescreen;
+	c->drag_state_saved = false;
+	c->drag_was_fullscreen = false;
+	c->drag_was_maximizescreen = false;
+	if (!c->mon)
+		return;
+
+	/* The saved state belonged to the tiled pre-drag window. */
+	c->isfloating = 0;
+	if (was_maximizescreen)
+		client_set_maximize_screen(c, 1, false);
+	if (was_fullscreen)
+		client_set_fullscreen(c, 1, false);
+}
+
 bool client_drag_begin(Client *c, double x, double y) {
 	if (!c || !c->mon)
 		return false;
@@ -648,6 +684,7 @@ bool client_drag_finish_on_group(Client *c, double x, double y) {
 	server.grab_button = 0;
 	server.cursor_mode = CurNormal;
 	server.start_drag_window = false;
+	client_drag_restore_state(c);
 	c->drag_to_tile = false;
 	if (server.drop_client) {
 		server.drop_client->enable_drop_area_draw = false;
@@ -673,6 +710,9 @@ void client_drag_cancel_wsov_handoff(Client *c) {
 	server.drop_to_group = false;
 	server.group_bar_drag_pending = false;
 	server.group_bar_drag_client = NULL;
+	c->drag_state_saved = false;
+	c->drag_was_fullscreen = false;
+	c->drag_was_maximizescreen = false;
 	if (server.drop_client) {
 		server.drop_client->enable_drop_area_draw = false;
 		client_set_drop_area(server.drop_client);
@@ -687,7 +727,9 @@ Client *client_drag_find_closest_tiled(Client *c) {
 	Monitor *cursor_mon = monitor_at_point(server.cursor->x, server.cursor->y);
 
 	wl_list_for_each(tc, &server.clients, link) {
-		if (tc == c || !ISTILED(tc) || !VISIBLEON(tc, cursor_mon))
+		bool accepts_drop = ISNORMAL(tc) && (ISTILED(tc) || tc->isfullscreen ||
+											 tc->ismaximizescreen);
+		if (tc == c || !accepts_drop || !VISIBLEON(tc, cursor_mon))
 			continue;
 
 		if (server.cursor->x >= tc->geom.x &&
@@ -710,6 +752,14 @@ Client *client_drag_find_closest_tiled(Client *c) {
 }
 
 void client_drag_place_tile_on(Client *c, Client *closest) {
+	if (closest && (closest->isfullscreen || closest->ismaximizescreen)) {
+		if (closest->isfullscreen)
+			client_set_fullscreen(closest, 0, false);
+		if (closest->ismaximizescreen)
+			client_set_maximize_screen(closest, 0, false);
+		closest->drop_direction = UNDIR;
+	}
+
 	if (closest && closest->mon) {
 		const Layout *layout =
 			closest->mon->pertag->ltidxs[get_client_tag_idx(closest)];

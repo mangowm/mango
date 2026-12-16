@@ -1100,10 +1100,14 @@ bool pointer_begin_move_resize(Client *gc, uint32_t mode, double x, double y,
 		return false;
 
 	if (!gc || (mode != CurMove && mode != CurResize) ||
-		client_is_unmanaged(gc) || gc->isfullscreen || gc->ismaximizescreen) {
+		client_is_unmanaged(gc) ||
+		(mode == CurResize && (gc->isfullscreen || gc->ismaximizescreen))) {
 		server.grab_client = NULL;
 		return false;
 	}
+
+	if (mode == CurMove)
+		client_drag_prepare_move(gc);
 
 	server.grab_client = gc;
 	server.grab_button = 0;
@@ -1172,6 +1176,7 @@ bool pointer_begin_move_resize(Client *gc, uint32_t mode, double x, double y,
 void pointer_end_grab_client(bool follow_pointer) {
 	Client *gc = server.grab_client;
 	Monitor *target_mon = NULL;
+	bool move_grab = server.cursor_mode == CurMove;
 	bool moved;
 	bool border_resize;
 
@@ -1181,7 +1186,7 @@ void pointer_end_grab_client(bool follow_pointer) {
 
 	moved = server.cursor->x != server.grab_pointer_x ||
 			server.cursor->y != server.grab_pointer_y;
-	if (server.cursor_mode == CurMove)
+	if (move_grab)
 		client_drag_card_finish(gc);
 	/* A plain click on a resize border must not snap the window; every other
 	 * grab keeps snapping as before, even when the pointer never moved. */
@@ -1219,6 +1224,8 @@ void pointer_end_grab_client(bool follow_pointer) {
 	server.grab_client = NULL;
 	server.grab_button = 0;
 	server.start_drag_window = false;
+	if (move_grab)
+		client_drag_restore_state(gc);
 	if (gc->drag_to_tile && config.drag_tile_to_tile) {
 		client_drag_place_tile(gc);
 		gc->float_geom = gc->drag_tile_float_backup_geom;
@@ -1805,8 +1812,7 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 
 			client_handle_decorate_click(bar);
 
-			if (!tc->isfullscreen && !tc->ismaximizescreen &&
-				!client_is_unmanaged(tc)) {
+			if (!client_is_unmanaged(tc)) {
 				server.group_bar_drag_pending = true;
 				server.group_bar_drag_client = tc;
 				server.group_bar_drag_x = server.cursor->x;

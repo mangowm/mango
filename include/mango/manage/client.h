@@ -187,6 +187,9 @@ struct Client {
 	Client *swallowdby, *swallowing;
 	bool is_clip_to_hide;
 	bool drag_to_tile;
+	bool drag_state_saved;
+	bool drag_was_fullscreen;
+	bool drag_was_maximizescreen;
 	bool scratchpad_switching_mon;
 	bool scratchpad_tagin;
 	bool fake_no_border;

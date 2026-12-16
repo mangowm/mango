@@ -2212,6 +2212,9 @@ void init_client_properties(Client *c) {
 	c->scroller_proportion = config.scroller_default_proportion;
 	c->is_pending_open_animation = true;
 	c->drag_to_tile = false;
+	c->drag_state_saved = false;
+	c->drag_was_fullscreen = false;
+	c->drag_was_maximizescreen = false;
 	c->scratchpad_switching_mon = false;
 	c->scratchpad_tagin = false;
 	c->fake_no_border = false;
@@ -4022,6 +4025,9 @@ void client_replace(Client *c, Client *w, bool is_group_change_member,
 	c->scroller_stack_proportion = w->scroller_stack_proportion;
 	c->drag_to_tile = w->drag_to_tile;
 	c->drag_tile_float_backup_geom = w->drag_tile_float_backup_geom;
+	c->drag_state_saved = w->drag_state_saved;
+	c->drag_was_fullscreen = w->drag_was_fullscreen;
+	c->drag_was_maximizescreen = w->drag_was_maximizescreen;
 	client_tag_states_replace(w, c);
 
 	if (is_swallow || !is_group_change_member) {
