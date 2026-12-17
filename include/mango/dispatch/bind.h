@@ -139,4 +139,5 @@ int32_t toggle_special_tag(const Arg *arg);
 int32_t tag_special_tag(const Arg *arg);
 void toggle_special_tag_mon(Monitor *m);
 int32_t tag_special_silent(const Arg *arg);
+int32_t tag_monitor_silent(const Arg *arg);
 #endif
