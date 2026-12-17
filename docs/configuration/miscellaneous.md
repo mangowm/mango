@@ -49,6 +49,7 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
 | :--- | :--- | :--- |
 | `enable_floating_snap` | `0` | Snap floating windows to edges or other windows. |
 | `snap_distance` | `30` | Max distance (pixels) to trigger floating snap. |
+| `single_z_stack` | `0` | Let tiled, maximized and floating windows share one layer, while fullscreen windows remain on a separate layer. When `0`, use separate layers for each window state. |
 | `float_full_to_top` | `0` | Let fullscreen, floating and layer-shell `top` windows share one layer so they can cover each other; which one ends up on top depends on which was opened or raised last. When `0`, they are split into separate layers instead: floating windows below, fullscreen windows above layer-shell `top` windows. |
 | `no_border_when_single` | `0` | Remove window borders when only one window is visible on the tag. |
 | `smart_gaps` | `0` | Disable gaps when only one window is present. |
