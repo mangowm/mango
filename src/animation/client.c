@@ -32,6 +32,7 @@
 struct wayland_scale_data {
 	Client *client;
 	struct wlr_box view;
+	struct wlr_box clip;
 	double scale_x;
 	double scale_y;
 	float output_scale;
@@ -172,6 +173,40 @@ static int32_t client_close_animation_type(const Client *c) {
 			   : config.animation_type_close;
 }
 
+static struct wlr_box slide_offset(int32_t edge, const struct wlr_box *box,
+								   const struct wlr_box *area) {
+	if (edge == UNDIR) {
+		const int32_t edges[4] = {DOWN, RIGHT, UP, LEFT};
+		const int32_t distances[4] = {
+			area->y + area->height - box->y,
+			area->x + area->width - box->x,
+			box->y + box->height - area->y,
+			box->x + box->width - area->x,
+		};
+		int32_t closest = distances[0];
+		edge = edges[0];
+		for (int i = 1; i < 4; i++) {
+			if (distances[i] < closest) {
+				closest = distances[i];
+				edge = edges[i];
+			}
+		}
+	}
+
+	switch (edge) {
+	case UP:
+		return (struct wlr_box){.y = area->y - (box->y + box->height)};
+	case DOWN:
+		return (struct wlr_box){.y = area->y + area->height - box->y};
+	case LEFT:
+		return (struct wlr_box){.x = area->x - (box->x + box->width)};
+	case RIGHT:
+		return (struct wlr_box){.x = area->x + area->width - box->x};
+	default:
+		return (struct wlr_box){0};
+	}
+}
+
 static bool client_no_radius_active(const Client *c) {
 	if (!c || !c->mon)
 		return false;
@@ -309,11 +344,6 @@ void set_overview_enter_animation(Client *c) {
 }
 
 void set_client_open_animation(Client *c, struct wlr_box geo) {
-	int32_t slide_direction;
-	int32_t horizontal, horizontal_value;
-	int32_t vertical, vertical_value;
-	int32_t special_direction;
-	int32_t center_x, center_y;
 	int32_t type = client_open_animation_type(c);
 
 	if (type == ANIM_TYPE_NONE || c->animation.duration == 0) {
@@ -333,54 +363,11 @@ void set_client_open_animation(Client *c, struct wlr_box geo) {
 			geo.y + (geo.height - c->animainit_geom.height) / 2;
 		return;
 	} else {
-		special_direction = is_special_animation_rule(c);
-		center_x = c->geom.x + c->geom.width / 2;
-		center_y = c->geom.y + c->geom.height / 2;
-		if (special_direction == UNDIR) {
-			horizontal = c->mon->w.x + c->mon->w.width - center_x <
-								 center_x - c->mon->w.x
-							 ? RIGHT
-							 : LEFT;
-			horizontal_value = horizontal == LEFT
-								   ? center_x - c->mon->w.x
-								   : c->mon->w.x + c->mon->w.width - center_x;
-			vertical = c->mon->w.y + c->mon->w.height - center_y <
-							   center_y - c->mon->w.y
-						   ? DOWN
-						   : UP;
-			vertical_value = vertical == UP
-								 ? center_y - c->mon->w.y
-								 : c->mon->w.y + c->mon->w.height - center_y;
-			slide_direction =
-				horizontal_value < vertical_value ? horizontal : vertical;
-		} else {
-			slide_direction = special_direction;
-		}
-		c->animainit_geom.width = c->geom.width;
-		c->animainit_geom.height = c->geom.height;
-		switch (slide_direction) {
-		case UP:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y = c->mon->m.y - c->geom.height;
-			break;
-		case DOWN:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y =
-				c->geom.y + c->mon->m.height - (c->geom.y - c->mon->m.y);
-			break;
-		case LEFT:
-			c->animainit_geom.x = c->mon->m.x - c->geom.width;
-			c->animainit_geom.y = c->geom.y;
-			break;
-		case RIGHT:
-			c->animainit_geom.x =
-				c->geom.x + c->mon->m.width - (c->geom.x - c->mon->m.x);
-			c->animainit_geom.y = c->geom.y;
-			break;
-		default:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y = 0 - c->geom.height;
-		}
+		const struct wlr_box offset =
+			slide_offset(is_special_animation_rule(c), &c->geom, &c->mon->m);
+		c->animainit_geom = c->geom;
+		c->animainit_geom.x += offset.x;
+		c->animainit_geom.y += offset.y;
 	}
 }
 
@@ -1098,6 +1085,15 @@ void client_set_drop_area(Client *c) {
 		return;
 	}
 
+	/* Fullscreen and maximized windows accept a drop as one whole target,
+	 * matching workspace overview's drop behavior. */
+	if (c->isfullscreen || c->ismaximizescreen) {
+		c->drop_direction = UNDIR;
+		wlr_scene_node_set_position(&c->droparea->node, bw, bw);
+		wlr_scene_rect_set_size(c->droparea, client_width, client_height);
+		return;
+	}
+
 	double rel_x = server.cursor->x - c->geom.x - bw;
 	double rel_y = server.cursor->y - c->geom.y - bw;
 	const Layout *cur_layout = c->mon->pertag->ltidxs[get_client_tag_idx(c)];
@@ -1159,7 +1155,8 @@ static void wayland_buffer_apply_scale(struct wlr_scene_buffer *buffer,
 		scaled.height = 1;
 
 	struct wlr_box visible;
-	if (!wlr_box_intersection(&visible, &scaled, &scale->view)) {
+	if (!wlr_box_intersection(&visible, &scaled, &scale->view) ||
+		!wlr_box_intersection(&visible, &visible, &scale->clip)) {
 		wlr_scene_node_set_enabled(&buffer->node, false);
 		return;
 	}
@@ -1297,9 +1294,10 @@ static void client_set_surface_clip(Client *c, const struct wlr_box *clip) {
 }
 
 static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
+									  const struct wlr_box *clip,
 									  struct wayland_scale_data *scale) {
 	if (!c || !c->scene_surface || !c->surface.xdg || !view ||
-		wlr_box_empty(view))
+		!clip || wlr_box_empty(view) || wlr_box_empty(clip))
 		return false;
 	struct wlr_box geometry = c->surface.xdg->geometry;
 	if (geometry.width <= 0 || geometry.height <= 0)
@@ -1315,6 +1313,7 @@ static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
 	*scale = (struct wayland_scale_data){
 		.client = c,
 		.view = *view,
+		.clip = *clip,
 		.scale_x = (double)view->width / geometry.width,
 		.scale_y = (double)view->height / geometry.height,
 		.output_scale = output_scale,
@@ -1346,8 +1345,13 @@ static void client_replay_wayland_surface(struct wayland_scale_surface *state) {
 		return;
 	}
 
+	struct wlr_box geometry = c->surface.xdg->geometry;
+	struct wlr_box view_clip = c->wayland_scale_clip;
+	view_clip.x -= geometry.x;
+	view_clip.y -= geometry.y;
 	struct wayland_scale_data scale;
-	if (!client_wayland_scale_data(c, &c->wayland_scale_view, &scale))
+	if (!client_wayland_scale_data(c, &c->wayland_scale_view,
+								   &view_clip, &scale))
 		return;
 
 	int32_t parent_x = 0;
@@ -1364,40 +1368,45 @@ static void client_update_wayland_clip(Client *c, const struct wlr_box *clip) {
 		return;
 
 	struct wlr_box geometry = c->surface.xdg->geometry;
-	int32_t current_w = c->animation.current.width - 2 * (int32_t)c->bw;
-	int32_t current_h = c->animation.current.height - 2 * (int32_t)c->bw;
-	int32_t inner_w = c->geom.width - 2 * (int32_t)c->bw;
-	int32_t inner_h = c->geom.height - 2 * (int32_t)c->bw;
-	bool zoom_like = geometry.width > 0 && geometry.height > 0 &&
-					 !wlr_box_empty(clip) && clip->width == current_w &&
-					 clip->height == current_h && clip->x == geometry.x &&
-					 clip->y == geometry.y &&
-					 (clip->width != inner_w || clip->height != inner_h);
+	bool needs_scale = geometry.width > 0 && geometry.height > 0 &&
+					   !wlr_box_empty(clip) &&
+					   client_animation_needs_scale(c);
 
-	if (!zoom_like) {
+	if (!needs_scale) {
 		bool was_active = c->wayland_scale_active;
 		c->wayland_scale_active = false;
 		c->wayland_scale_view = (struct wlr_box){0};
+		c->wayland_scale_clip = (struct wlr_box){0};
 		if (was_active)
 			wayland_scene_tree_reset_filter(c->scene_surface);
 		client_set_surface_clip(c, clip);
 		return;
 	}
 
+	/*
+	 * Scale against the full animated content rect. The visible clip may be
+	 * smaller when the window is partially outside its output, but must not
+	 * change the content scale.
+	 */
 	struct wlr_box view = {
+		.width = c->animation.current.width - 2 * (int32_t)c->bw,
+		.height = c->animation.current.height - 2 * (int32_t)c->bw,
+	};
+	struct wlr_box view_clip = {
 		.x = clip->x - geometry.x,
 		.y = clip->y - geometry.y,
 		.width = clip->width,
 		.height = clip->height,
 	};
 	struct wayland_scale_data scale;
-	if (!client_wayland_scale_data(c, &view, &scale))
+	if (!client_wayland_scale_data(c, &view, &view_clip, &scale))
 		return;
 
 	if (!wlr_box_empty(&c->surface_clip))
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, NULL);
 	c->wayland_scale_active = true;
 	c->wayland_scale_view = view;
+	c->wayland_scale_clip = *clip;
 	wayland_scale_scene_tree(c->scene_surface, 0, 0, &scale);
 	c->surface_clip = (struct wlr_box){0};
 }
@@ -1405,10 +1414,7 @@ static void client_update_wayland_clip(Client *c, const struct wlr_box *clip) {
 static void client_replay_wayland_client(Client *c) {
 	if (!c || !c->wayland_scale_active || !c->surface.xdg)
 		return;
-	struct wlr_box geometry = c->surface.xdg->geometry;
-	struct wlr_box clip = c->wayland_scale_view;
-	clip.x += geometry.x;
-	clip.y += geometry.y;
+	struct wlr_box clip = c->wayland_scale_clip;
 	client_update_wayland_clip(c, &clip);
 }
 
@@ -1485,7 +1491,13 @@ void client_init_wayland_surface_scaling(Client *c) {
 		return;
 	c->wayland_scale_active = false;
 	c->wayland_scale_view = (struct wlr_box){0};
+	c->wayland_scale_clip = (struct wlr_box){0};
 	wayland_scale_surface_collect(c->scene_surface, c);
+}
+
+bool client_animation_needs_scale(const Client *c) {
+	return c && (c->animainit_geom.width != c->geom.width ||
+				 c->animainit_geom.height != c->geom.height);
 }
 
 void client_cleanup_wayland_surface_scaling(Client *c) {
@@ -1495,6 +1507,7 @@ void client_cleanup_wayland_surface_scaling(Client *c) {
 	bool was_active = c->wayland_scale_active;
 	c->wayland_scale_active = false;
 	c->wayland_scale_view = (struct wlr_box){0};
+	c->wayland_scale_clip = (struct wlr_box){0};
 	struct wayland_scale_surface *state;
 	struct wayland_scale_surface *tmp;
 	wl_list_for_each_safe(state, tmp, &c->wayland_scale_surfaces, link) {
@@ -1790,11 +1803,14 @@ static void client_set_animated_geometry(Client *c, struct wlr_box box) {
 		 * neighboring output is hidden before the node moves. The final clip is
 		 * applied afterward, relaxing it to the correct visible region.
 		 */
-		if (sx == new_sx && sy == new_sy && !wlr_box_empty(&c->surface_clip) &&
+		const struct wlr_box *current_clip =
+			c->wayland_scale_active ? &c->wayland_scale_clip
+									: &c->surface_clip;
+		if (sx == new_sx && sy == new_sy && !wlr_box_empty(current_clip) &&
 			wlr_box_intersection(&safe_mon, &old_mon, &new_mon) &&
-			wlr_box_intersection(&bridge, &c->surface_clip, &safe_mon)) {
+			wlr_box_intersection(&bridge, current_clip, &safe_mon)) {
 			client_update_wayland_clip(c, &bridge);
-		} else if (!c->wayland_scale_active) {
+		} else {
 			c->is_surface_hidden = true;
 			client_update_visibility(c);
 		}
@@ -1949,11 +1965,10 @@ void init_fadeout_client(Client *c) {
 		fadeout_client->current.width = 0;
 		fadeout_client->current.height = 0;
 	} else if (client_close_animation_type(c) == ANIM_TYPE_SLIDE) {
-		fadeout_client->current.y =
-			c->geom.y + c->geom.height / 2 >= c->mon->m.y + c->mon->m.height / 2
-				? c->mon->m.y + c->mon->m.height - c->animation.current.y
-				: c->mon->m.y - c->geom.height - c->animation.current.y;
-		fadeout_client->current.x = 0;
+		const struct wlr_box offset =
+			slide_offset(UNDIR, &fadeout_client->current, &c->mon->m);
+		fadeout_client->current.x = offset.x;
+		fadeout_client->current.y = offset.y;
 	} else {
 		fadeout_client->current.y =
 			(fadeout_client->geom.height -
