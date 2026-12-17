@@ -696,6 +696,8 @@ static bool wsov_finish_drop_on_normal(double x, double y) {
 
 	bool was_floating = source->drag_was_floating;
 	bool was_drag_to_tile = source->drag_was_drag_to_tile;
+	bool was_fullscreen = source->drag_was_fullscreen;
+	bool was_maximizescreen = source->drag_was_maximizescreen;
 	uint32_t affected_tags =
 		wsov_client_tags(c) | wsov_tag_bit(source->source_tag);
 	wsov_hide_drop_indicator();
@@ -710,7 +712,13 @@ static bool wsov_finish_drop_on_normal(double x, double y) {
 	c->drag_to_tile = was_floating ? was_drag_to_tile : true;
 	c->drag_tile_float_backup_geom = c->float_geom;
 	wsov_clear_drag_tracking(source);
+	c->drag_state_saved = was_fullscreen || was_maximizescreen;
+	c->drag_was_fullscreen = was_fullscreen;
+	c->drag_was_maximizescreen = was_maximizescreen;
 	if (!pointer_begin_move_resize(c, CurMove, x, y, 0)) {
+		c->drag_state_saved = false;
+		c->drag_was_fullscreen = false;
+		c->drag_was_maximizescreen = false;
 		c->drag_to_tile = was_drag_to_tile;
 		c->isfloating = was_floating;
 		arrange(source->mon, false, false);
@@ -761,6 +769,8 @@ static bool wsov_take_normal_drag_to_monitor(Client *c, double x, double y) {
 	Monitor *oldmon = c->mon;
 	uint32_t target_tag = drop_cell->tag;
 	uint32_t target_bit = wsov_tag_bit(target_tag);
+	bool was_fullscreen = c->drag_was_fullscreen;
+	bool was_maximizescreen = c->drag_was_maximizescreen;
 	if (!oldmon || oldmon == wsov.mon || !target_bit)
 		return false;
 
@@ -801,8 +811,8 @@ static bool wsov_take_normal_drag_to_monitor(Client *c, double x, double y) {
 	wsov.drag_floating_changed = !was_floating;
 	wsov.drag_was_floating = was_floating;
 	wsov.drag_was_drag_to_tile = false;
-	wsov.drag_was_fullscreen = false;
-	wsov.drag_was_maximizescreen = false;
+	wsov.drag_was_fullscreen = was_fullscreen;
+	wsov.drag_was_maximizescreen = was_maximizescreen;
 
 	wsov_capture_cell_items(drop_cell);
 	wsov_position_cell_items(drop_cell);
@@ -1174,7 +1184,6 @@ void wsov_finish_drop(double x, double y) {
 		client_view_on_monitor(&(Arg){.ui = target_bit}, false, wsov.mon,
 							   false);
 	wsov_restore_drag_floating();
-	clear_fullscreen_for_incoming_tiled_client(c);
 	if (over_client &&
 		(over_client->isfullscreen || over_client->ismaximizescreen)) {
 		if (over_client->isfullscreen)
