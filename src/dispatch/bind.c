@@ -2438,6 +2438,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 				!overview_client_on_current_tags(c, only_current, current_tags))
 				continue;
 			c->animation.overining = true;
+			c->animation.overview_transition = true;
 			if (!m->ov_normal_mode)
 				/* Overview modes: finish the entry animation in the unified
 				 * rearrange after entering. */
@@ -2456,6 +2457,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 			if (c && c->mon == m && !c->iskilling && !client_is_unmanaged(c) &&
 				!c->isunglobal && !c->isminimized && !client_is_x11_popup(c) &&
 				client_surface(c)->mapped && !(c->tags & TAG0_MASK)) {
+				c->animation.overview_transition = true;
 				overview_restore(c, &(Arg){.ui = target});
 			}
 		}
