@@ -2308,6 +2308,7 @@ void init_client_properties(Client *c) {
 	c->animation.tagining = false;
 	c->animation.running = false;
 	c->animation.overining = false;
+	c->animation.overview_transition = false;
 	c->animation.overview_enter_anim_set = false;
 	c->animation.tagouting = false;
 	c->animation.tagouted = false;

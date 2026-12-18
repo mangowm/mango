@@ -1857,6 +1857,7 @@ void client_animation_next_tick(Client *c) {
 		c->animation.tagining = false;
 		c->animation.running = false;
 		c->animation.overining = false;
+		c->animation.overview_transition = false;
 
 		if (c->animation.tagouting) {
 			c->animation.tagouting = false;
@@ -2003,6 +2004,7 @@ void client_set_finish_geometry(Client *c) {
 	wlr_scene_node_set_position(&c->scene->node, c->pending.x, c->pending.y);
 	c->animation.current = c->animainit_geom = c->animation.initial =
 		c->pending = c->current = c->geom;
+	c->animation.overview_transition = false;
 	client_set_clip(c);
 	c->need_output_flush = false;
 }
@@ -2045,6 +2047,7 @@ void client_animation_resume(Client *c, double remaining) {
 		c->animation.action = MOVE;
 		c->animation.tagining = false;
 		c->animation.overining = false;
+		c->animation.overview_transition = false;
 		c->animation.running = false;
 		if (c->animation.tagouting) {
 			c->animation.tagouting = false;
@@ -2100,14 +2103,13 @@ void client_set_pending_state(Client *c) {
 		c->animation.should_animate = false;
 	else if (c->animation.tagining)
 		c->animation.should_animate = true;
-	else if (c->animation.action == MOVE &&
+	else if (c->animation.action == OVERVIEW &&
 			 c->animation.overview_enter_anim_set) {
 		/* Overview enter animation: force start once after setting the zoom;
 		 * later resizes must keep the running animation. */
 		c->animation.should_animate = true;
 		c->animation.overview_enter_anim_set = false;
-	}
-	else if (c == server.grab_client ||
+	} else if (c == server.grab_client ||
 			 (!c->is_pending_open_animation &&
 			  wlr_box_equal(&c->current, &c->pending)))
 		c->animation.should_animate = false;
@@ -2127,6 +2129,10 @@ void client_set_pending_state(Client *c) {
 		c->animation.should_animate = false;
 		c->animation.duration = 0;
 	}
+
+	if (!c->animation.running && !c->animation.should_animate &&
+		!c->animation.overining)
+		c->animation.overview_transition = false;
 
 	client_commit(c);
 	c->dirty = true;
@@ -2185,10 +2191,11 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 	if (!c->is_pending_open_animation)
 		c->animation.begin_fade_in = false;
 
-	if (c->animation.overining) {
-		c->animation.action = MOVE;
+	if (c->animation.overview_transition) {
+		c->animation.action = OVERVIEW;
 		c->animation.duration =
-			animation_duration_for_type(MOVE, config.animation_duration_move);
+			animation_duration_for_type(OVERVIEW,
+										config.animation_duration_overview);
 	} else if (c->animation.action == OPEN && !c->animation.tagining &&
 			   !c->animation.tagouting && wlr_box_equal(&c->geom, &c->current))
 		; /* keep current action */
@@ -2281,7 +2288,7 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 			c->animation.overview_enter_anim_set = true;
 		} else {
 			c->animation.overining = false;
-			if (c != c->mon->sel && c->animation.action == MOVE) {
+			if (c != c->mon->sel && c->animation.action == OVERVIEW) {
 				c->animation.overview_enter_anim_set = true;
 				set_overview_enter_animation(c);
 			}
