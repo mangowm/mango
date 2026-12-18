@@ -532,8 +532,7 @@ void client_update_xwayland_clip(Client *c, struct wlr_box *clip) {
 			.width = (float)clip->width * scale,
 			.height = (float)clip->height * scale,
 		};
-		if (client_animation_needs_scale(c) && current_w > 0 &&
-			current_h > 0) {
+		if (client_animation_needs_scale(c) && current_w > 0 && current_h > 0) {
 			src = (struct wlr_fbox){
 				.x = (double)clip->x * buf->width / current_w,
 				.y = (double)clip->y * buf->height / current_h,
