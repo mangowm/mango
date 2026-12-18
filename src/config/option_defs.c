@@ -1580,6 +1580,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->isfullscreen = -1;
 		rule->ismaximizescreen = -1;
 		rule->isfakefullscreen = -1;
+		rule->fakefullscreenrequest = -1;
 		rule->no_border = -1;
 		rule->no_shadow = -1;
 		rule->no_radius = -1;
@@ -1747,6 +1748,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 					rule->ismaximizescreen = atoi(val);
 				} else if (strcmp(key, "is_fake_fullscreen") == 0) {
 					rule->isfakefullscreen = atoi(val);
+				} else if (strcmp(key, "fake_fullscreen_request") == 0) {
+					rule->fakefullscreenrequest = atoi(val);
 				} else if (strcmp(key, "global_key_binding") == 0) {
 					char mod_str[256], keysym_str[256];
 					if (sscanf(val, "%255[^-]-%255s", mod_str, keysym_str) !=
