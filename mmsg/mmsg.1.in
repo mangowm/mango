@@ -67,7 +67,8 @@ List tags for all monitors.
 List all available window layouts (\fBsymbol\fR and \fBname\fR).
 .TP
 \fBget tags\fR <monitor>
-List tags for a specific monitor.
+List tags for a specific monitor. Each tag includes its \fBname\fR
+(see \fBtag\-rename\fR).
 .TP
 \fBdispatch\fR <func>[,arg...] [client,<id>]
 Invoke an internal compositor function.
@@ -75,8 +76,20 @@ The function name and its arguments are separated by commas.
 Optionally add \fBclient,<id>\fR (before or after the function) to target a
 specific client.
 .br
+\fBtag\-rename,<tag>,<name>[,<monitor>]\fR renames a tag (1\-based). The name
+may contain spaces (up to 63 bytes) and an empty name restores the default.
+Without \fImonitor\fR it applies to all monitors; with it, only to the
+matching one. Names are shown by \fBext\-workspace\fR clients and sent to
+\fBwatch tags\fR subscribers, but are not kept across restarts.
+.br
 Examples:
 .RS
+.IP \(bu 2
+\fBmmsg dispatch tag\-rename,2,my project\fR
+.IP \(bu 2
+\fBmmsg dispatch tag\-rename,2,my project,eDP\-1\fR
+.IP \(bu 2
+\fBmmsg dispatch tag\-rename,2,\fR
 .IP \(bu 2
 \fBmmsg dispatch togglefloating\fR
 .IP \(bu 2

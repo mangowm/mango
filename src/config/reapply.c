@@ -20,6 +20,7 @@
 #include "mango/config/watcher.h"
 #include "mango/dispatch/bind.h"
 #include "mango/draw/title-message-bar.h"
+#include "mango/ext-protocol/ext-workspace.h"
 #include "mango/ext-protocol/hdr.h"
 #include "mango/input/device.h"
 #include "mango/input/keyboard.h"
@@ -167,12 +168,19 @@ void reapply_pointer(void) {
 
 void reapply_tagrule(void) {
 	Monitor *m = NULL;
+	int32_t i;
+
 	wl_list_for_each(m, &server.monitors, link) {
 		if (!m->wlr_output->enabled) {
 			continue;
 		}
 		parse_tagrule(m);
+		for (i = 1; i <= config.tag_num; i++)
+			update_tag_name_handles(i, m);
+		ipc_notify_tags(m);
 	}
+	ipc_notify_all_tags();
+	ipc_notify_all_monitors();
 }
 
 void reset_option(void) {
@@ -489,6 +497,8 @@ void tag_rule_apply_to_slot(Monitor *m, const ConfigTagRule *tr, uint32_t tag) {
 	if (tr->scroller_ignore_proportion_single >= 0)
 		m->pertag->scroller_ignore_proportion_single[tag] =
 			tr->scroller_ignore_proportion_single;
+	if (tr->name)
+		snprintf(m->pertag->names[tag], TAG_NAME_MAX, "%s", tr->name);
 }
 
 void parse_tagrule(Monitor *m) {
@@ -499,8 +509,11 @@ void parse_tagrule(Monitor *m) {
 		prev_config_ltidxs[i] = m->pertag->config_ltidxs[i];
 
 	// Set defaults for every tag.
-	for (i = 0; i <= config.tag_num; i++)
+	for (i = 0; i <= config.tag_num; i++) {
 		tag_slot_set_defaults(m, i);
+		// Names come from the rules below; runtime names are dropped on reload.
+		m->pertag->names[i][0] = '\0';
+	}
 
 	for (i = 0; i < config.tag_rules_count; i++) {
 		const ConfigTagRule *tr = &config.tag_rules[i];

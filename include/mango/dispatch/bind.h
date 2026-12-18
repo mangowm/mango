@@ -55,6 +55,7 @@ int32_t tag_silent(const Arg *arg);
 int32_t tag_to_left(const Arg *arg);
 int32_t tag_to_right(const Arg *arg);
 int32_t tag_cross_monitor(const Arg *arg);
+int32_t tag_rename(const Arg *arg);
 int32_t view_to_left(const Arg *arg);
 int32_t view_to_right(const Arg *arg);
 int32_t view_insert(const Arg *arg);
