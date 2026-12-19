@@ -22,7 +22,6 @@
 #include "mango/manage/client.h"
 #include "mango/manage/layer.h"
 #include "mango/manage/misc.h"
-#include "mango/manage/monitor_state.h"
 #include "mango/manage/tab.h"
 #include "mango/manage/xwayland_primary.h"
 #include "mango/workspace_overview/workspace_overview.h"
@@ -298,15 +297,14 @@ Monitor *get_monitor_nearest_to(int32_t lx, int32_t ly) {
 		server.output_layout, closest_x, closest_y));
 }
 
-bool match_output_spec(char *spec, const char *name, const char *make,
-					   const char *model, const char *serial) {
-	if (!spec)
+bool match_monitor_spec(char *spec, Monitor *m) {
+	if (!spec || !m)
 		return false;
 
 	// if the spec does not contain a colon, treat it as a match on the monitor
 	// name
 	if (strchr(spec, ':') == NULL) {
-		return name && regex_match(spec, name);
+		return regex_match(spec, m->wlr_output->name);
 	}
 
 	char *spec_copy = strdup(spec);
@@ -341,19 +339,21 @@ bool match_output_spec(char *spec, const char *name, const char *make,
 	bool match = true;
 
 	if (name_rule) {
-		if (!name || !regex_match(name_rule, name))
+		if (!regex_match(name_rule, m->wlr_output->name))
 			match = false;
 	}
 	if (make_rule) {
-		if (!make || strcmp(make_rule, make) != 0)
+		if (!m->wlr_output->make || strcmp(make_rule, m->wlr_output->make) != 0)
 			match = false;
 	}
 	if (model_rule) {
-		if (!model || strcmp(model_rule, model) != 0)
+		if (!m->wlr_output->model ||
+			strcmp(model_rule, m->wlr_output->model) != 0)
 			match = false;
 	}
 	if (serial_rule) {
-		if (!serial || strcmp(serial_rule, serial) != 0)
+		if (!m->wlr_output->serial ||
+			strcmp(serial_rule, m->wlr_output->serial) != 0)
 			match = false;
 	}
 
@@ -364,13 +364,6 @@ bool match_output_spec(char *spec, const char *name, const char *make,
 	free(serial_rule);
 
 	return match;
-}
-
-bool match_monitor_spec(char *spec, Monitor *m) {
-	if (!m || !m->wlr_output)
-		return false;
-	return match_output_spec(spec, m->wlr_output->name, m->wlr_output->make,
-							 m->wlr_output->model, m->wlr_output->serial);
 }
 
 Monitor *device_target_monitor(struct wlr_input_device *device) {
@@ -463,26 +456,6 @@ bool mango_output_commit(Monitor *m) {
 		mango_error(true, WLR_ERROR, "Failed to commit frame");
 	}
 	return committed;
-}
-
-void monitor_set_output_enabled(Monitor *m, struct wlr_output_state *state,
-								bool enabled) {
-	if (!m || !m->wlr_output || !state)
-		return;
-
-	bool has_mode = state->committed & WLR_OUTPUT_STATE_MODE;
-	bool zero_custom_mode =
-		has_mode && state->mode_type == WLR_OUTPUT_STATE_MODE_CUSTOM &&
-		state->custom_mode.width == 0 && state->custom_mode.height == 0;
-	if (enabled &&
-		(zero_custom_mode || (!m->wlr_output->current_mode && !has_mode))) {
-		struct wlr_output_mode *preferred =
-			wlr_output_preferred_mode(m->wlr_output);
-		if (preferred)
-			wlr_output_state_set_mode(state, preferred);
-	}
-
-	wlr_output_state_set_enabled(state, enabled);
 }
 
 struct wlr_output_mode *get_nearest_output_mode(struct wlr_output *output,
@@ -667,7 +640,6 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	int32_t ji;
 	Monitor *m = NULL;
 	bool custom_monitor_mode = false;
-	SavedMonitorState *saved_monitor = NULL;
 
 	if (server.pending_headless_output_name != NULL &&
 		wlr_output_is_headless(wlr_output)) {
@@ -684,8 +656,6 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 		}
 		return;
 	}
-
-	saved_monitor = monitor_state_cache_lookup(wlr_output);
 
 	struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
 	m = wlr_output->data = ecalloc(1, sizeof(*m));
@@ -776,9 +746,6 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 		}
 	}
 
-	if (saved_monitor)
-		monitor_state_cache_apply_output_state(m, saved_monitor, &pending);
-
 	// ===================================================
 	// Builds the final output state including HDR and commits it through the
 	// scene.
@@ -865,18 +832,32 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	// Adds it to the global monitor list.
 	wl_list_insert(&server.monitors, &m->link);
 
+	// Initializes Pertag and related state.
 	m->pertag = calloc(1, sizeof(Pertag));
-	m->tagset[0] = m->tagset[1] = 1;
-	m->pertag->curtag = m->pertag->prevtag = 1;
+	for (int i = 0; i < PERTAG_SLOTS; i++)
+		m->pertag->scroller_state[i] = NULL;
+
+	if (server.chvt_backup_tag &&
+		regex_match(server.chvt_backup_monitor_name, m->wlr_output->name)) {
+		m->tagset[0] = m->tagset[1] =
+			(1 << (server.chvt_backup_tag - 1)) & TAGMASK;
+		m->pertag->curtag = m->pertag->prevtag = server.chvt_backup_tag;
+		server.chvt_backup_tag = 0;
+		memset(server.chvt_backup_monitor_name, 0,
+			   sizeof(server.chvt_backup_monitor_name));
+	} else {
+		m->tagset[0] = m->tagset[1] = 1;
+		m->pertag->curtag = m->pertag->prevtag = 1;
+	}
 
 	for (i = 0; i <= config.tag_num; i++) {
 		m->pertag->nmasters[i] = config.default_nmaster;
 		m->pertag->mfacts[i] = config.default_mfact;
 		m->pertag->ltidxs[i] = &layouts[0];
 	}
+
+	// Applies the tag rule.
 	parse_tagrule(m);
-	if (saved_monitor)
-		monitor_state_cache_restore(m, saved_monitor);
 
 	m->special_dim_rect = wlr_scene_rect_create(
 		server.layers[LyrSpecialDim], m->m.width, m->m.height,
@@ -958,9 +939,6 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	wlr_output_layout_remove(server.output_layout, m->wlr_output);
 
 	monitor_close(m);
-	m->iscleanuping = false;
-	arrange(m, false, true);
-	m->iscleanuping = true;
 	if (m->special_dim_rect) {
 		wlr_scene_node_destroy(&m->special_dim_rect->node);
 		m->special_dim_rect = NULL;
@@ -974,17 +952,15 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 
 	m->wlr_output->data = NULL;
 
-	monitor_state_cache_save(m);
 	cleanup_monitor_dwindle(m);
 	cleanup_monitor_scroller(m);
 	cleanup_monitor_tab(m);
 	cleanup_monitor_tag_ratio_states(m);
-	free(m->pertag);
-	m->pertag = NULL;
 
 	wlr_color_transform_unref(m->icc_transform);
 	m->icc_transform = NULL;
 	wlr_output_state_finish(&m->pending);
+	free(m->pertag);
 	free(m);
 }
 
@@ -1291,13 +1267,15 @@ void output_manager_apply_or_test(struct wlr_output_configuration_v1 *config,
 		struct wlr_output *wlr_output = config_head->state.output;
 		Monitor *m = wlr_output->data;
 		struct wlr_output_state state;
-		bool committed;
+
+		/* Ensure displays previously disabled by
+		 * wlr-output-power-management-v1 are properly handled*/
+		m->only_sleep = 0;
 
 		wlr_output_state_init(&state);
-		if (!config_head->state.enabled) {
-			wlr_output_state_set_enabled(&state, false);
+		wlr_output_state_set_enabled(&state, config_head->state.enabled);
+		if (!config_head->state.enabled)
 			goto apply_or_test;
-		}
 
 		if (config_head->state.mode)
 			wlr_output_state_set_mode(&state, config_head->state.mode);
@@ -1316,17 +1294,10 @@ void output_manager_apply_or_test(struct wlr_output_configuration_v1 *config,
 		} else {
 			disable_adaptive_sync(m, &state);
 		}
-		monitor_set_output_enabled(m, &state, true);
 
 	apply_or_test:
-		committed = test ? wlr_output_test_state(wlr_output, &state)
-						 : wlr_output_commit_state(wlr_output, &state);
-		ok &= committed;
-		if (!test && committed) {
-			/* Ensure displays previously disabled by
-			 * wlr-output-power-management-v1 are properly handled. */
-			m->only_sleep = 0;
-		}
+		ok &= test ? wlr_output_test_state(wlr_output, &state)
+				   : wlr_output_commit_state(wlr_output, &state);
 
 		/* Don't move monitors if position wouldn't change, this to avoid
 		 * wlroots marking the output as manually configured.
@@ -1361,9 +1332,9 @@ void handle_output_power_manager_set_mode(struct wl_listener *listener,
 	if (!m)
 		return;
 
-	monitor_set_output_enabled(m, &m->pending, event->mode);
-	if (mango_output_commit(m))
-		m->only_sleep = !event->mode;
+	wlr_output_state_set_enabled(&m->pending, event->mode);
+	mango_output_commit(m);
+	m->only_sleep = !event->mode;
 	handle_output_layout_change(NULL, NULL);
 }
 
