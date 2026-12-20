@@ -507,7 +507,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 
 	is_trackpad = pointer_is_trackpad(event->pointer);
 	mods = keyboard_hard_modifiers();
-	if (CLEANMASK(mods) == 0 && workspace_overview_handle_axis(event)) {
+	if (CLEANMASK(mods) == 0 && !server.session_locked &&
+		workspace_overview_handle_axis(event)) {
 		return;
 	}
 
@@ -516,7 +517,7 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 	else
 		adir = event->delta > 0 ? AxisRight : AxisLeft;
 
-	if (!is_trackpad) {
+	if (!is_trackpad && !server.session_locked) {
 		for (ji = 0; ji < config.axis_bindings_count; ji++) {
 			a = &config.axis_bindings[ji];
 			if ((a->iscommonmode ||

@@ -60,6 +60,10 @@ bool trackpad_enabled(void) { return !config.disable_trackpad; }
 
 static bool gesture_binding_matches(const GestureBinding *g, uint32_t motion,
 									uint32_t fingers) {
+	if (server.session_locked)
+		' ' // dont fire gesters if session is lcoked
+			return false;
+
 	uint32_t mods = keyboard_hard_modifiers();
 
 	return (g->iscommonmode ||
@@ -323,6 +327,9 @@ static bool swipe_func_drivable(FuncType func, const Arg *arg, uint32_t motion,
 
 static bool swipe_find_binding(uint32_t motion, uint32_t fingers,
 							   const GestureBinding **out) {
+	if (server.session_locked)
+		return false;
+
 	uint32_t mods = keyboard_hard_modifiers();
 
 	for (int32_t ji = 0; ji < config.gesture_bindings_count; ji++) {
@@ -929,7 +936,7 @@ static bool swipe_drive_update(uint32_t fingers, uint32_t time) {
 	return true;
 }
 
-static void swipe_drive_end(void) {
+static void swipe_drive_end(bool cancelled) {
 	Monitor *m = swipe_drive.mon;
 
 	if (swipe_drive.drag) {
@@ -971,7 +978,7 @@ static void swipe_drive_end(void) {
 					offset = flick_offset;
 			}
 
-			if (target && target != swipe_drive.start_sel) {
+			if (!cancelled && target && target != swipe_drive.start_sel) {
 				mango_error(true, WLR_DEBUG,
 							"swipe drive: pan commit, offset=%.0f target=%p\n",
 							offset, (void *)target);
@@ -1020,9 +1027,10 @@ static void swipe_drive_end(void) {
 			delta >= swipe_drive.max_delta - SWIPE_LOCK_DISTANCE &&
 			(swipe_drive.avg_speed >= config.gesture_swipe_min_speed_to_force ||
 			 dur <= SWIPE_FLICK_MAX_MS);
-		bool commit = swipe_func_is_overview(swipe_drive.func) ||
-					  delta >= distance * config.gesture_swipe_cancel_ratio ||
-					  flick;
+		bool commit =
+			!cancelled &&
+			(swipe_func_is_overview(swipe_drive.func) ||
+			 delta >= distance * config.gesture_swipe_cancel_ratio || flick);
 
 		gesture_drive_unfreeze();
 
@@ -1101,7 +1109,8 @@ void handle_cursor_swipe_update(struct wl_listener *listener, void *data) {
 	server.swipe_dx += event->dx;
 	server.swipe_dy += event->dy;
 
-	swipe_drive_update(event->fingers, event->time_msec);
+	if (!server.session_locked)
+		swipe_drive_update(event->fingers, event->time_msec);
 
 	// Forward swipe update event to client
 	mango_pointer_gestures_send_swipe_update(server.pointer_gestures,
@@ -1117,7 +1126,9 @@ void handle_cursor_swipe_end(struct wl_listener *listener, void *data) {
 	}
 
 	bool consumed = swipe_drive.consumed;
-	swipe_drive_end();
+	/* A lock engaging mid-swipe must revert, not commit, the driven
+	 * transition. */
+	swipe_drive_end(event->cancelled || server.session_locked);
 
 	if (!consumed && !event->cancelled) {
 		/* No finger-driven transition: keep the previous release-based
@@ -1169,6 +1180,8 @@ void handle_cursor_pinch_update(struct wl_listener *listener, void *data) {
 
 	if (pinch_gesture.active && pinch_gesture.consumed) {
 		pinch_gesture.scale = event->scale;
+		if (server.session_locked)
+			return;
 		if (pinch_drive.active) {
 			pinch_drive.progress =
 				pinch_drive_progress(pinch_gesture.scale, pinch_drive.motion);
@@ -1200,7 +1213,7 @@ void handle_cursor_pinch_end(struct wl_listener *listener, void *data) {
 	bool action_executed = pinch_gesture.action_executed;
 	uint32_t fingers = pinch_gesture.fingers;
 	double scale = pinch_gesture.scale;
-	bool drove = pinch_drive_end(event->cancelled);
+	bool drove = pinch_drive_end(event->cancelled || server.session_locked);
 	memset(&pinch_gesture, 0, sizeof(pinch_gesture));
 
 	if (consumed) {
