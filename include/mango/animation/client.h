@@ -43,13 +43,16 @@ void client_set_drop_area_color(Client *c);
 void client_set_drop_area(Client *c);
 
 /* ---------- central rendering entry point ---------- */
-void client_set_clip(Client *c, float factor);
+void client_set_clip(Client *c);
+void client_init_wayland_surface_scaling(Client *c);
+void client_cleanup_wayland_surface_scaling(Client *c);
 void client_animation_set_progress(Client *c, double p);
 void client_animation_resume(Client *c, double remaining);
 void fadeout_client_animation_next_tick(Client *c);
 void client_animation_next_tick(Client *c);
 void init_fadeout_client(Client *c);
 bool client_animations_enabled(const Client *c);
+bool client_animation_needs_scale(const Client *c);
 
 /* Applies the final window state when animation is disabled: position,
  * clipping/visibility, and geometry state are synchronized. */

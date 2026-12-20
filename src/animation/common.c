@@ -27,6 +27,8 @@ static const AnimationCurve *animation_curve_for_type(int32_t type) {
 		return &config.animation_curve_open;
 	if (type == TAG)
 		return &config.animation_curve_tag;
+	if (type == OVERVIEW)
+		return &config.animation_curve_overview;
 	if (type == CLOSE)
 		return &config.animation_curve_close;
 	if (type == FOCUS)

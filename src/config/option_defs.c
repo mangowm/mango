@@ -173,6 +173,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->animation_duration_open = atoi(value);
 	} else if (strcmp(key, "animation_duration_tag") == 0) {
 		config->animation_duration_tag = atoi(value);
+	} else if (strcmp(key, "animation_duration_overview") == 0) {
+		config->animation_duration_overview = atoi(value);
 	} else if (strcmp(key, "animation_duration_close") == 0) {
 		config->animation_duration_close = atoi(value);
 	} else if (strcmp(key, "animation_duration_focus") == 0) {
@@ -207,6 +209,15 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 			mango_error(false, WLR_ERROR,
 						"Failed to parse "
 						"animation_curve_tag: \033[1m\033[31m%s\033[0m\n",
+						value);
+			return false;
+		}
+	} else if (strcmp(key, "animation_curve_overview") == 0) {
+		if (!parse_animation_curve_value(&config->animation_curve_overview,
+										 value)) {
+			mango_error(false, WLR_ERROR,
+						"Failed to parse "
+						"animation_curve_overview: \033[1m\033[31m%s\033[0m\n",
 						value);
 			return false;
 		}
@@ -2554,6 +2565,7 @@ void set_value_default() {
 	config.animation_duration_move = 500;
 	config.animation_duration_open = 400;
 	config.animation_duration_tag = 300;
+	config.animation_duration_overview = 300;
 	config.animation_duration_close = 300;
 	config.animation_duration_focus = 0;
 	config.animation_duration_wsov_open = 260;
@@ -2757,6 +2769,7 @@ void set_value_default() {
 	set_bezier_curve(&config.animation_curve_move, 0.46, 1.0, 0.29, 0.99);
 	set_bezier_curve(&config.animation_curve_open, 0.46, 1.0, 0.29, 0.99);
 	set_bezier_curve(&config.animation_curve_tag, 0.46, 1.0, 0.29, 0.99);
+	config.animation_curve_overview = config.animation_curve_tag;
 	set_bezier_curve(&config.animation_curve_close, 0.46, 1.0, 0.29, 0.99);
 	set_bezier_curve(&config.animation_curve_focus, 0.46, 1.0, 0.29, 0.99);
 	set_bezier_curve(&config.animation_curve_opafadein, 0.46, 1.0, 0.29, 0.99);
@@ -2907,6 +2920,8 @@ void override_config(void) {
 		CLAMP_INT(config.animation_duration_open, 0, 50000);
 	config.animation_duration_tag =
 		CLAMP_INT(config.animation_duration_tag, 0, 50000);
+	config.animation_duration_overview =
+		CLAMP_INT(config.animation_duration_overview, 0, 50000);
 	config.animation_duration_close =
 		CLAMP_INT(config.animation_duration_close, 0, 50000);
 	config.animation_duration_focus =
