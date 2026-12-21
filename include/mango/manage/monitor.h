@@ -149,10 +149,6 @@ Monitor *monitor_at_point(double x, double y);
 Monitor *get_monitor_nearest_to(int32_t lx, int32_t ly);
 bool match_monitor_spec(char *spec, Monitor *m);
 Monitor *device_target_monitor(struct wlr_input_device *device);
-bool match_output_spec(char *spec, const char *name, const char *make,
-					   const char *model, const char *serial);
-void monitor_set_output_enabled(Monitor *m, struct wlr_output_state *state,
-								bool enabled);
 bool mango_output_commit(Monitor *m);
 void enable_adaptive_sync(Monitor *m, struct wlr_output_state *state);
 void disable_adaptive_sync(Monitor *m, struct wlr_output_state *state);
