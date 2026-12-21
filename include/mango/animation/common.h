@@ -29,6 +29,7 @@ struct mango_animation {
 	bool begin_fade_in;
 	bool tag_from_rule;
 	bool overining;
+	bool overview_transition;
 	bool overview_enter_anim_set;
 	uint32_t time_started;
 	uint32_t duration;
@@ -55,10 +56,7 @@ struct mango_opacity_animation {
 typedef struct {
 	float width_scale;
 	float height_scale;
-	int32_t width;
-	int32_t height;
 	struct fx_corner_radii corner_location;
-	bool should_scale;
 } BufferData;
 
 typedef struct SnapshotMetadata {
