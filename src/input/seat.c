@@ -94,8 +94,10 @@ void mango_seat_pointer_warp(struct wlr_seat *seat, double sx, double sy) {
 }
 
 void mango_seat_keyboard_notify_clear_focus(struct wlr_seat *seat) {
-	if (seat)
+	if (seat) {
+		client_cancel_focus_offer();
 		wlr_seat_keyboard_notify_clear_focus(seat);
+	}
 }
 
 void mango_seat_keyboard_notify_enter(

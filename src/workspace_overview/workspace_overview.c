@@ -279,7 +279,7 @@ void wsov_finalize_close(uint32_t focus_tag) {
 	/* Release the input barrier immediately before focusing the destination. */
 	m->is_ws_overview = false;
 	mango_overview_input_barrier_end(m);
-	client_focus(focus_client, 1);
+	client_focus(focus_client, 1, false);
 	/* Opening the overview cleared the keyboard focus, so client_focus() can no
 	 * longer see that an exclusive layer owned it. Restore the layer after the
 	 * client focus state has been updated to keep exclusive focus

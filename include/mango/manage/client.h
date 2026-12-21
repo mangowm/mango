@@ -107,6 +107,8 @@ struct Client {
 	struct wl_listener configure;
 	struct wl_listener set_hints;
 	struct wl_listener set_geometry;
+	struct wl_listener focus_in;
+	bool focus_in_accepted;
 	struct wl_listener commmitx11;
 	struct wlr_scene_buffer *xwl_root_buffer;
 	float xwayland_scale;	 /* X11 coordinate scale relative to logical
@@ -298,6 +300,7 @@ int32_t toplevel_from_wlr_surface(struct wlr_surface *s, Client **pc,
 
 /* The others */
 void client_activate_surface(struct wlr_surface *s, int32_t activated);
+void client_cancel_focus_offer(void);
 const char *client_get_appid(Client *c);
 uint32_t get_client_tag_idx(const Client *c);
 int32_t client_get_pid(Client *c);
@@ -342,7 +345,6 @@ void client_set_maximized(Client *c, bool maximized);
 void client_set_tiled(Client *c, uint32_t edges);
 void client_sync_tiled_hint(Client *c);
 
-int32_t client_should_ignore_focus(Client *c);
 int32_t client_is_x11_popup(Client *c);
 int32_t client_should_global(Client *c);
 int32_t client_should_overtop(Client *c);
@@ -410,7 +412,7 @@ void scene_buffer_apply_opacity(struct wlr_scene_buffer *buffer, int32_t sx,
 								int32_t sy, void *data);
 void client_set_opacity(Client *c, double opacity);
 bool client_stay_focused_blocks(Client *incoming);
-void client_focus(Client *c, int32_t lift);
+void client_focus(Client *c, int32_t lift, bool sloppy);
 void client_ensure_constraint(Client *c);
 void client_active(Client *c);
 void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
@@ -537,6 +539,7 @@ void handle_xwayland_surface_set_hints(struct wl_listener *listener,
 void handle_xwayland_ready(struct wl_listener *listener, void *data);
 void handle_xwayland_surface_set_geometry(struct wl_listener *listener,
 										  void *data);
+void handle_xwayland_surface_focus_in(struct wl_listener *listener, void *data);
 
 #endif
 

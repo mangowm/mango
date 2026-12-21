@@ -1018,7 +1018,7 @@ void monitor_close(Monitor *m) {
 		}
 	}
 	if (server.selected_monitor) {
-		client_focus(client_focus_top(server.selected_monitor), 1);
+		client_focus(client_focus_top(server.selected_monitor), 1, false);
 		printstatus(IPC_WATCH_ARRANGGE);
 	}
 }
@@ -1213,7 +1213,7 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
 				set_size_per(server.selected_monitor, c, false);
 			}
 		}
-		client_focus(client_focus_top(server.selected_monitor), 1);
+		client_focus(client_focus_top(server.selected_monitor), 1, false);
 		if (server.selected_monitor->lock_surface) {
 			client_notify_enter(server.selected_monitor->lock_surface->surface,
 								wlr_seat_get_keyboard(server.seat));

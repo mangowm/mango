@@ -47,7 +47,7 @@ void layer_focus(LayerSurface *l) {
 	if (server.session_locked)
 		return;
 
-	client_focus(NULL, 0);
+	client_focus(NULL, 0, false);
 	mango_im_relay_set_focus(server.input_method_relay,
 							 l->layer_surface->surface);
 	client_notify_enter(l->layer_surface->surface,
@@ -107,7 +107,7 @@ void reset_exclusive_layers_focus(Monitor *m) {
 	}
 
 	if (neet_change_focus_to_client) {
-		client_focus(client_focus_top(server.selected_monitor), 1);
+		client_focus(client_focus_top(server.selected_monitor), 1, false);
 	}
 }
 
@@ -391,7 +391,7 @@ void handle_popup_destroy(struct wl_listener *listener, void *data) {
 		popup->commit.notify = NULL;
 	}
 	if (server.selected_monitor && server.selected_monitor->sel)
-		client_focus(server.selected_monitor->sel, 1);
+		client_focus(server.selected_monitor->sel, 1, false);
 	free(popup);
 }
 

@@ -989,7 +989,7 @@ static void swipe_drive_end(void) {
 					}
 				}
 
-				client_focus(target, 1);
+				client_focus(target, 1, false);
 				arrange(m, false, false);
 			} else {
 				mango_error(true, WLR_DEBUG,
