@@ -549,8 +549,7 @@ void client_update_xwayland_clip(Client *c, struct wlr_box *clip) {
 			.width = (float)clip->width * scale,
 			.height = (float)clip->height * scale,
 		};
-		if (client_animation_needs_scale(c) && current_w > 0 &&
-			current_h > 0) {
+		if (client_animation_needs_scale(c) && current_w > 0 && current_h > 0) {
 			src = (struct wlr_fbox){
 				.x = (double)clip->x * buf->width / current_w,
 				.y = (double)clip->y * buf->height / current_h,
@@ -2308,6 +2307,7 @@ void init_client_properties(Client *c) {
 	c->animation.tagining = false;
 	c->animation.running = false;
 	c->animation.overining = false;
+	c->animation.overview_transition = false;
 	c->animation.overview_enter_anim_set = false;
 	c->animation.tagouting = false;
 	c->animation.tagouted = false;
@@ -3208,13 +3208,13 @@ void client_focus(Client *c, int32_t lift) {
 	/* Change cursor surface */
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 
-	// set text input focus
-	// must before client_notify_enter,
-	// otherwise the position of text_input will be wrong.
-	mango_im_relay_set_focus(server.input_method_relay, client_surface(c));
-
 	/* Have a client, so focus its top-level wlr_surface */
 	client_notify_enter(client_surface(c), wlr_seat_get_keyboard(server.seat));
+
+	/* Set text input focus after keyboard enter, matching sway. This avoids
+	 * clients such as kitty issuing a second enable which clears the cursor
+	 * rectangle before the position is updated. */
+	mango_im_relay_set_focus(server.input_method_relay, client_surface(c));
 
 	/* Activate the new client */
 	client_activate_surface(client_surface(c), 1);
