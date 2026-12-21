@@ -3315,6 +3315,11 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 		pointer_constrain_cursor(NULL);
 	}
 
+	if (!server.active_constraint && !sloppy && config.warpcursor &&
+		config.cursor_open_warp && c->is_pending_open_animation) {
+		pointer_warp_to_client(c);
+	}
+
 	client_ensure_constraint(c);
 
 	pointer_check_confine_client();

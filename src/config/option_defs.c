@@ -676,6 +676,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->sloppyfocus = atoi(value);
 	} else if (strcmp(key, "warp_cursor") == 0) {
 		config->warpcursor = atoi(value);
+	} else if (strcmp(key, "cursor_open_warp") == 0) {
+		config->cursor_open_warp = atoi(value);
 	} else if (strcmp(key, "drag_corner") == 0) {
 		config->drag_corner = atoi(value);
 	} else if (strcmp(key, "drag_warp_cursor") == 0) {
@@ -2691,6 +2693,7 @@ void set_value_default() {
 	config.axis_bind_apply_timeout = 100;
 
 	config.warpcursor = 1;
+	config.cursor_open_warp = 0;
 	config.drag_corner = 3;
 	config.drag_warp_cursor = 1;
 	config.enable_border_resize = 1;
@@ -3014,6 +3017,7 @@ void override_config(void) {
 		CLAMP_INT(config.idleinhibit_when_fullscreen, 0, 1);
 	config.sloppyfocus = CLAMP_INT(config.sloppyfocus, 0, 1);
 	config.warpcursor = CLAMP_INT(config.warpcursor, 0, 1);
+	config.cursor_open_warp = CLAMP_INT(config.cursor_open_warp, 0, 1);
 	config.drag_corner = CLAMP_INT(config.drag_corner, 0, 4);
 	config.drag_warp_cursor = CLAMP_INT(config.drag_warp_cursor, 0, 1);
 	config.enable_border_resize = CLAMP_INT(config.enable_border_resize, 0, 1);
