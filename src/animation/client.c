@@ -51,6 +51,7 @@ struct wayland_scale_surface {
 	struct wl_list link;
 	struct wl_listener commit;
 	struct wl_listener new_subsurface;
+	struct wl_listener buffer_destroy;
 	struct wlr_addon surface_addon;
 	wlr_scene_buffer_point_accepts_input_func_t original_point_accepts_input;
 };
@@ -64,6 +65,17 @@ static void client_update_wayland_clip(Client *c, const struct wlr_box *clip);
 static const struct wlr_addon_interface wayland_scale_surface_addon_impl;
 static struct wayland_scale_surface *
 wayland_scale_surface_add(Client *c, struct wlr_surface *surface);
+
+static void handle_wayland_scale_buffer_destroy(struct wl_listener *listener,
+												void *data) {
+	struct wayland_scale_surface *state =
+		wl_container_of(listener, state, buffer_destroy);
+
+	wl_list_remove(&state->buffer_destroy.link);
+	wl_list_init(&state->buffer_destroy.link);
+	state->buffer = NULL;
+	state->input_scaled = false;
+}
 
 static struct wayland_scale_surface *
 wayland_scale_surface_find(Client *c, struct wlr_surface *surface) {
@@ -1126,7 +1138,12 @@ static void wayland_buffer_apply_scale(struct wlr_scene_buffer *buffer,
 	if (!state)
 		return;
 	if (state->buffer != buffer) {
+		if (state->buffer) {
+			wl_list_remove(&state->buffer_destroy.link);
+			wl_list_init(&state->buffer_destroy.link);
+		}
 		state->buffer = buffer;
+		wl_signal_add(&buffer->node.events.destroy, &state->buffer_destroy);
 		state->original_point_accepts_input = buffer->point_accepts_input;
 	}
 	state->input_scaled = false;
@@ -1296,8 +1313,8 @@ static void client_set_surface_clip(Client *c, const struct wlr_box *clip) {
 static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
 									  const struct wlr_box *clip,
 									  struct wayland_scale_data *scale) {
-	if (!c || !c->scene_surface || !c->surface.xdg || !view ||
-		!clip || wlr_box_empty(view) || wlr_box_empty(clip))
+	if (!c || !c->scene_surface || !c->surface.xdg || !view || !clip ||
+		wlr_box_empty(view) || wlr_box_empty(clip))
 		return false;
 	struct wlr_box geometry = c->surface.xdg->geometry;
 	if (geometry.width <= 0 || geometry.height <= 0)
@@ -1350,8 +1367,8 @@ static void client_replay_wayland_surface(struct wayland_scale_surface *state) {
 	view_clip.x -= geometry.x;
 	view_clip.y -= geometry.y;
 	struct wayland_scale_data scale;
-	if (!client_wayland_scale_data(c, &c->wayland_scale_view,
-								   &view_clip, &scale))
+	if (!client_wayland_scale_data(c, &c->wayland_scale_view, &view_clip,
+								   &scale))
 		return;
 
 	int32_t parent_x = 0;
@@ -1369,8 +1386,7 @@ static void client_update_wayland_clip(Client *c, const struct wlr_box *clip) {
 
 	struct wlr_box geometry = c->surface.xdg->geometry;
 	bool needs_scale = geometry.width > 0 && geometry.height > 0 &&
-					   !wlr_box_empty(clip) &&
-					   client_animation_needs_scale(c);
+					   !wlr_box_empty(clip) && client_animation_needs_scale(c);
 
 	if (!needs_scale) {
 		bool was_active = c->wayland_scale_active;
@@ -1431,6 +1447,8 @@ static void wayland_scale_surface_addon_destroy(struct wlr_addon *addon) {
 	wlr_addon_finish(addon);
 	wl_list_remove(&state->commit.link);
 	wl_list_remove(&state->new_subsurface.link);
+	if (state->buffer)
+		wl_list_remove(&state->buffer_destroy.link);
 	wl_list_remove(&state->link);
 	free(state);
 }
@@ -1461,6 +1479,8 @@ wayland_scale_surface_add(Client *c, struct wlr_surface *surface) {
 	state->surface = surface;
 	state->commit.notify = handle_wayland_scale_surface_commit;
 	state->new_subsurface.notify = handle_wayland_scale_new_subsurface;
+	state->buffer_destroy.notify = handle_wayland_scale_buffer_destroy;
+	wl_list_init(&state->buffer_destroy.link);
 	wlr_addon_init(&state->surface_addon, &surface->addons, c,
 				   &wayland_scale_surface_addon_impl);
 	wl_list_insert(c->wayland_scale_surfaces.prev, &state->link);
@@ -1511,9 +1531,11 @@ void client_cleanup_wayland_surface_scaling(Client *c) {
 	struct wayland_scale_surface *state;
 	struct wayland_scale_surface *tmp;
 	wl_list_for_each_safe(state, tmp, &c->wayland_scale_surfaces, link) {
-		if (state->buffer)
+		if (state->buffer) {
 			state->buffer->point_accepts_input =
 				state->original_point_accepts_input;
+			wl_list_remove(&state->buffer_destroy.link);
+		}
 		wl_list_remove(&state->commit.link);
 		wl_list_remove(&state->new_subsurface.link);
 		wlr_addon_finish(&state->surface_addon);
@@ -1804,8 +1826,7 @@ static void client_set_animated_geometry(Client *c, struct wlr_box box) {
 		 * applied afterward, relaxing it to the correct visible region.
 		 */
 		const struct wlr_box *current_clip =
-			c->wayland_scale_active ? &c->wayland_scale_clip
-									: &c->surface_clip;
+			c->wayland_scale_active ? &c->wayland_scale_clip : &c->surface_clip;
 		if (sx == new_sx && sy == new_sy && !wlr_box_empty(current_clip) &&
 			wlr_box_intersection(&safe_mon, &old_mon, &new_mon) &&
 			wlr_box_intersection(&bridge, current_clip, &safe_mon)) {
@@ -1857,6 +1878,7 @@ void client_animation_next_tick(Client *c) {
 		c->animation.tagining = false;
 		c->animation.running = false;
 		c->animation.overining = false;
+		c->animation.overview_transition = false;
 
 		if (c->animation.tagouting) {
 			c->animation.tagouting = false;
@@ -2003,6 +2025,7 @@ void client_set_finish_geometry(Client *c) {
 	wlr_scene_node_set_position(&c->scene->node, c->pending.x, c->pending.y);
 	c->animation.current = c->animainit_geom = c->animation.initial =
 		c->pending = c->current = c->geom;
+	c->animation.overview_transition = false;
 	client_set_clip(c);
 	c->need_output_flush = false;
 }
@@ -2045,6 +2068,7 @@ void client_animation_resume(Client *c, double remaining) {
 		c->animation.action = MOVE;
 		c->animation.tagining = false;
 		c->animation.overining = false;
+		c->animation.overview_transition = false;
 		c->animation.running = false;
 		if (c->animation.tagouting) {
 			c->animation.tagouting = false;
@@ -2101,13 +2125,14 @@ void client_set_pending_state(Client *c) {
 	else if (c->animation.tagining)
 		c->animation.should_animate = true;
 	else if (c->animation.action == OVERVIEW &&
-			 c->animation.overview_enter_anim_set)
-		/* Overview enter animation: force start after setting the zoom; not
-		 * forced during pre-arrangement to avoid jitter. */
+			 c->animation.overview_enter_anim_set) {
+		/* Overview enter animation: force start once after setting the zoom;
+		 * later resizes must keep the running animation. */
 		c->animation.should_animate = true;
-	else if (c == server.grab_client ||
-			 (!c->is_pending_open_animation &&
-			  wlr_box_equal(&c->current, &c->pending)))
+		c->animation.overview_enter_anim_set = false;
+	} else if (c == server.grab_client ||
+			   (!c->is_pending_open_animation &&
+				wlr_box_equal(&c->current, &c->pending)))
 		c->animation.should_animate = false;
 	else
 		c->animation.should_animate = true;
@@ -2125,6 +2150,10 @@ void client_set_pending_state(Client *c) {
 		c->animation.should_animate = false;
 		c->animation.duration = 0;
 	}
+
+	if (!c->animation.running && !c->animation.should_animate &&
+		!c->animation.overining)
+		c->animation.overview_transition = false;
 
 	client_commit(c);
 	c->dirty = true;
@@ -2183,10 +2212,10 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 	if (!c->is_pending_open_animation)
 		c->animation.begin_fade_in = false;
 
-	if (c->animation.overining) {
+	if (c->animation.overview_transition) {
 		c->animation.action = OVERVIEW;
-		c->animation.duration =
-			animation_duration_for_type(TAG, config.animation_duration_tag);
+		c->animation.duration = animation_duration_for_type(
+			OVERVIEW, config.animation_duration_overview);
 	} else if (c->animation.action == OPEN && !c->animation.tagining &&
 			   !c->animation.tagouting && wlr_box_equal(&c->geom, &c->current))
 		; /* keep current action */
