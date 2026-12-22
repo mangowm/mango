@@ -401,38 +401,48 @@ bool mango_scene_output_commit(struct wlr_scene_output *scene_output,
 	if (!state_changed && !wlr_scene_output_needs_frame(scene_output))
 		return true;
 
+	/* Build the frame in a copy. If it fails after setting damage but
+	 * before attaching a buffer, sleep_monitor can commit that damage
+	 * from m->pending and crash the wlroots DRM backend. */
+	struct wlr_output_state frame;
+	wlr_output_state_init(&frame);
+	if (!wlr_output_state_copy(&frame, state)) {
+		wlr_output_state_finish(&frame);
+		return false;
+	}
+
 	// build the state, attaching the scene's Buffer to it
 	bool has_img_desc =
-		(state->committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION) ||
+		(frame.committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION) ||
 		scene_output->output->image_description != NULL;
 	struct wlr_scene_output_state_options opts = {0};
 	if (m->icc_transform && !has_img_desc)
 		opts.color_transform = m->icc_transform;
-	if (!wlr_scene_output_build_state(scene_output, state, &opts))
+	if (!wlr_scene_output_build_state(scene_output, &frame, &opts)) {
+		wlr_output_state_finish(&frame);
 		return false;
-
-	if (frame_allow_tearing) {
-		state->tearing_page_flip = true;
-	} else {
-		state->tearing_page_flip = false;
 	}
 
+	frame.tearing_page_flip = frame_allow_tearing;
+
 	// test whether tearing is supported
-	if (state->tearing_page_flip == true) {
-		if (!wlr_output_test_state(wlr_output, state)) {
+	if (frame.tearing_page_flip) {
+		if (!wlr_output_test_state(wlr_output, &frame)) {
 			// if DRM rejects (e.g. the current output/driver doesn't support
 			// tearing), fall back to disabling tearing
-			state->tearing_page_flip = false;
+			frame.tearing_page_flip = false;
 		}
 	}
 
 	// commit state
-	committed = wlr_output_commit_state(wlr_output, state);
-	if (!committed && state->tearing_page_flip) {
+	committed = wlr_output_commit_state(wlr_output, &frame);
+	if (!committed && frame.tearing_page_flip) {
 		// retry once
-		state->tearing_page_flip = false;
-		committed = wlr_output_commit_state(wlr_output, state);
+		frame.tearing_page_flip = false;
+		committed = wlr_output_commit_state(wlr_output, &frame);
 	}
+	wlr_output_state_finish(&frame);
+
 	if (committed) {
 		if (state == &m->pending) {
 			wlr_output_state_finish(&m->pending);
