@@ -64,9 +64,7 @@ static const char broken[] = "broken";
 
 static Client *focus_offer_client;
 
-void client_cancel_focus_offer(void) {
-	focus_offer_client = NULL;
-}
+void client_cancel_focus_offer(void) { focus_offer_client = NULL; }
 
 int32_t client_is_x11(Client *c) {
 #ifdef XWAYLAND
@@ -295,8 +293,8 @@ Client *client_get_parent(Client *c) {
 
 #ifdef XWAYLAND
 static bool client_is_transient_descendant(Client *client, Client *ancestor) {
-	if (!client || !ancestor || client == ancestor ||
-		!client_is_x11(client) || !client_is_x11(ancestor))
+	if (!client || !ancestor || client == ancestor || !client_is_x11(client) ||
+		!client_is_x11(ancestor))
 		return false;
 
 	if (client->surface.xwayland->parent == ancestor->surface.xwayland)
@@ -793,9 +791,9 @@ static enum client_focus_mode client_get_focus_mode(Client *c) {
 			return (wlr_xwayland_surface_has_window_type(
 						surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NORMAL) ||
 					wlr_xwayland_surface_has_window_type(
-						surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG)) ?
-					   CLIENT_FOCUS_LIKELY :
-					   CLIENT_FOCUS_UNLIKELY;
+						surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG))
+					   ? CLIENT_FOCUS_LIKELY
+					   : CLIENT_FOCUS_UNLIKELY;
 		case WLR_ICCCM_INPUT_MODEL_NONE:
 			return CLIENT_FOCUS_NEVER;
 		}
@@ -1897,8 +1895,8 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 
 	bool stay_focused_blocked = client_stay_focused_blocks(c);
 	bool should_init_get_focus =
-		!c->isopensilent &&
-		client_get_focus_mode(c) != CLIENT_FOCUS_NEVER && mon &&
+		!c->isopensilent && client_get_focus_mode(c) != CLIENT_FOCUS_NEVER &&
+		mon &&
 		(!c->istagsilent || !newtags ||
 		 (newtags & mon->tagset[mon->seltags])) &&
 		!stay_focused_blocked;
@@ -3127,8 +3125,7 @@ static void end_xdg_popup_grab(void) {
 
 void client_focus(Client *c, int32_t lift, bool sloppy) {
 #ifdef XWAYLAND
-	bool focus_in_accepted = c && client_is_x11(c) &&
-							 c->focus_in_accepted;
+	bool focus_in_accepted = c && client_is_x11(c) && c->focus_in_accepted;
 	if (focus_in_accepted)
 		c->focus_in_accepted = false;
 	if (focus_offer_client && focus_offer_client != c)
