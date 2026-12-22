@@ -3107,6 +3107,24 @@ void client_ensure_constraint(Client *c) {
 	}
 }
 
+static void end_xdg_popup_grab(void) {
+	if (!server.xdg_shell || !server.seat ||
+		wl_list_empty(&server.xdg_shell->popup_grabs))
+		return;
+
+	struct wlr_xdg_popup_grab *grab =
+		wl_container_of(server.xdg_shell->popup_grabs.next, grab, link);
+	if (grab->seat != server.seat)
+		return;
+
+	if (server.seat->pointer_state.grab == &grab->pointer_grab)
+		wlr_seat_pointer_end_grab(server.seat);
+	if (server.seat->keyboard_state.grab == &grab->keyboard_grab)
+		wlr_seat_keyboard_end_grab(server.seat);
+	if (server.seat->touch_state.grab == &grab->touch_grab)
+		wlr_seat_touch_end_grab(server.seat);
+}
+
 void client_focus(Client *c, int32_t lift, bool sloppy) {
 #ifdef XWAYLAND
 	bool focus_in_accepted = c && client_is_x11(c) &&
@@ -3181,10 +3199,13 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 			server.selected_monitor->sel->foreign_toplevel, false);
 	}
 
+	last_focus_client =
+		server.selected_monitor ? server.selected_monitor->sel : NULL;
+	if (!c || last_focus_client != c)
+		end_xdg_popup_grab();
+
 	if (c && !c->iskilling && !client_is_unmanaged(c) && c->mon) {
 
-		last_focus_client =
-			server.selected_monitor ? server.selected_monitor->sel : NULL;
 		set_selected_monitor(c->mon);
 		server.selected_monitor->prevsel = server.selected_monitor->sel;
 		server.selected_monitor->sel = c;
