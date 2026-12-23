@@ -544,7 +544,10 @@ bool wsov_create_cells(void) {
 		struct wsov_cell *cell = &wsov.cells[index++];
 		cell->tag = (uint32_t)tag;
 		cell->borders_enabled = true;
-		cell->frame = wlr_scene_rect_create(wsov.root, 1, 1, config.rootcolor);
+		cell->frame = wlr_scene_rect_create(
+			wsov.root, 1, 1,
+			config.workspace_overview_place_within_backdrop ? (float[4]){0}
+												  : config.rootcolor);
 		for (int i = 0; i < 4; i++) {
 			cell->border[i] =
 				wlr_scene_rect_create(wsov.root, 1, 1, config.bordercolor);

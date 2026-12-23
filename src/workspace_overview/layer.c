@@ -7,6 +7,9 @@ typedef struct {
 } wsov_layer_iter_data;
 
 bool wsov_layer_has_preview(int layer_index) {
+	if (config.workspace_overview_place_within_backdrop &&
+		layer_index == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
+		return false;
 	return layer_index == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND ||
 		   layer_index == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
 }

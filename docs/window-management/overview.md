@@ -141,9 +141,9 @@ workspace layout changes; there is no separate layout animation.
 Wheel scrolling uses the
 [workspace overview scroll deceleration options](/wm/configuration/input#workspace-overview-scroll-deceleration).
 
-Each tag preview mirrors its workspace, including the background wallpaper and
-layer-shell surfaces on the `background` and `bottom` layers, such as status
-panels. Layer-shell surfaces on the `top` and `overlay` layers stay at their
+By default, each tag preview mirrors its workspace, including the background
+wallpaper and layer-shell surfaces on the `background` and `bottom` layers,
+such as status panels. Layer-shell surfaces on the `top` and `overlay` layers stay at their
 normal on-screen position, render directly above the workspace overview, and
 continue to receive pointer input. Windows use their workspace geometry, so
 partially visible windows in scrolling layouts remain partially visible in the
@@ -231,10 +231,21 @@ started from.
 With `occupied` scope, kept previews remain empty; otherwise the overview closes
 when every workspace becomes empty. `all` scope keeps all previews.
 
+### Wallpaper in the backdrop
+
+Enable `workspace_overview_place_within_backdrop` to draw the wallpaper once on
+the overview backdrop, behind all workspace previews, instead of repeating it
+inside every preview.
+
+```ini
+workspace_overview_place_within_backdrop=1
+```
+
 ### Configuration
 
 | Setting | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `workspace_overview_place_within_backdrop` | integer | `0` | Show the wallpaper behind the overview instead of inside each preview (`0` or `1`). |
 | `workspace_overview_border_width` | integer | `2` | Width of each workspace preview border and its inset around the preview texture. Range: 0–100. |
 | `workspace_overview_gap` | integer | `5` | Gap between workspace preview cards. Range: 0–1000. |
 | `workspace_overview_drag_threshold` | integer | `5` | Pointer distance required before a click becomes a window drag. Range: 0–1000. |
