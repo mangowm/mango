@@ -1598,6 +1598,47 @@ int32_t tag_monitor(const Arg *arg) {
 	return 0;
 }
 
+int32_t tag_monitor_silent(const Arg *arg) {
+	Monitor *m = NULL, *cm = NULL;
+	if (!server.selected_monitor)
+		return 0;
+	Client *c = arg->tc ? arg->tc : client_focus_top(server.selected_monitor);
+	if (!c)
+		return 0;
+
+	// Resolve target monitor (same logic as tag_monitor)
+	if (arg->i == MON_NEXT || arg->i == MON_PREV) {
+		m = monitor_from_cycle(arg->i);
+	} else if (arg->i != UNDIR) {
+		m = monitor_from_direction(arg->i);
+	} else if (arg->v) {
+		wl_list_for_each(cm, &server.monitors, link) {
+			if (cm->wlr_output->enabled && match_monitor_spec(arg->v, cm)) {
+				m = cm;
+				break;
+			}
+		}
+	}
+	if (!m || !m->wlr_output->enabled || c->mon == m)
+		return 0;
+
+	Monitor *oldmon = c->mon;
+	uint32_t newtags = arg->ui ? arg->ui : arg->i2 ? c->tags : 0;
+
+	// focus=false: do not follow the window
+	if (!client_set_monitor_adapted(c, m, newtags, false))
+		return 0;
+
+	// Keep focus and selected monitor on the original one
+	client_focus(client_focus_top(oldmon), 1, false);
+	arrange(oldmon, false, false);
+	if (c->isfloating)
+		resize(c, c->geom, (ResizeOpts){.interact = 1});
+	else
+		arrange(m, false, false);
+	return 0;
+}
+
 int32_t tag_silent(const Arg *arg) {
 	Client *target_client =
 		arg->tc
