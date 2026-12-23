@@ -515,7 +515,7 @@ void session_lock_cleanup(SessionLock *lock, int32_t unlock) {
 
 	pointer_cursor_activity();
 	wlr_cursor_set_xcursor(server.cursor, server.cursor_manager, "default");
-	client_focus(client_focus_top(server.selected_monitor), 1);
+	client_focus(client_focus_top(server.selected_monitor), 1, false);
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 }
 
@@ -575,7 +575,7 @@ void handle_new_session_lock(struct wl_listener *listener, void *data) {
 		return;
 	}
 	lock = session_lock->data = ecalloc(1, sizeof(*lock));
-	client_focus(NULL, 0);
+	client_focus(NULL, 0, false);
 
 	lock->scene = wlr_scene_tree_create(server.layers[LyrBlock]);
 	server.current_lock = lock->lock = session_lock;

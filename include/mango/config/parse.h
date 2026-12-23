@@ -479,6 +479,7 @@ typedef struct {
 	int32_t idleinhibit_when_fullscreen;
 	int32_t sloppyfocus;
 	int32_t warpcursor;
+	int32_t cursor_open_warp;
 	int32_t drag_corner;
 	int32_t drag_warp_cursor;
 	int32_t enable_border_resize;
