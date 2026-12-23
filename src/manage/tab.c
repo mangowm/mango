@@ -474,7 +474,7 @@ void tab_focus_member(Client *c) {
 	if (!tab_is_member(c) || !c->mon)
 		return;
 
-	client_focus(c, 1);
+	client_focus(c, 1, false);
 	arrange(c->mon, false, false);
 }
 

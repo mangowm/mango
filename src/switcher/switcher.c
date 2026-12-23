@@ -370,7 +370,7 @@ void switcher_commit_client(Client *tc) {
 	if (!VISIBLEON(tc, tc->mon))
 		client_view_on_monitor(&(Arg){.ui = get_tags_first_tag(tc->tags)}, true,
 							   tc->mon, true);
-	client_focus(tc, 1);
+	client_focus(tc, 1, false);
 }
 
 void switcher_commit(void) {

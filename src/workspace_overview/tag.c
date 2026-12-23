@@ -129,7 +129,7 @@ void wsov_sync_monitor_selection(void) {
 	if (!top)
 		return;
 	if (wsov.mon->sel != top || !top->isfocusing)
-		client_focus(top, 0);
+		client_focus(top, 0, false);
 	if (wsov.mon->sel != top)
 		wsov.mon->sel = top;
 }

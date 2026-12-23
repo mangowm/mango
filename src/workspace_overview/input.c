@@ -107,7 +107,7 @@ void wsov_sloppy_focus_at(double x, double y) {
 	 */
 	bool allow_focus = !scroller_overflow || config.edge_scroller_pointer_focus;
 	if (allow_focus && !(focus == previous && focus->isfocusing)) {
-		client_focus(focus, 0);
+		client_focus(focus, 0, true);
 		wsov_render_selection_clients(previous, focus);
 		wsov_update_styles();
 		wlr_output_schedule_frame(wsov.mon->wlr_output);

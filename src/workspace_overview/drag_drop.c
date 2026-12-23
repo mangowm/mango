@@ -749,7 +749,7 @@ static bool wsov_finish_drop_on_normal(double x, double y) {
 		wsov_refresh_workspace_or_rebuild(affected_tags);
 	}
 	set_selected_monitor(c->mon);
-	client_focus(c, 1);
+	client_focus(c, 1, false);
 	return true;
 }
 
@@ -1202,7 +1202,7 @@ void wsov_finish_drop(double x, double y) {
 
 	wsov_set_drop_animation_geometry(c, wsov_cell_for_tag(target_tag),
 									 !was_floating);
-	client_focus(c, 1);
+	client_focus(c, 1, false);
 	arrange(wsov.mon, false, false);
 	wsov_destroy_drag_live();
 
