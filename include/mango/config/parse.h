@@ -184,6 +184,7 @@ typedef struct {
 	int32_t idleinhibit_when_focus;
 	int32_t vrr_only_fullscreen;
 	int32_t force_render;
+	int32_t max_fps;
 	int32_t activation_bypass;
 	char *monitor;
 	int32_t offsetx;
