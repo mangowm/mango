@@ -496,6 +496,12 @@ char *combine_args_until_empty(char *values[], int count) {
 	return combined;
 }
 
+/* True for arguments made only of digits, '|', '-' and spaces (a tag mask,
+ * "00" or "-1"). Anything else is a tag name. */
+static bool is_tag_mask_str(const char *s) {
+	return strspn(s, "0123456789|- \t") == strlen(s);
+}
+
 FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 						 char *arg_value2, char *arg_value3, char *arg_value4,
 						 char *arg_value5) {
@@ -812,8 +818,16 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).i = atoi(arg_value2);
 	} else if (strcmp(func_name, "view") == 0) {
 		func = bind_to_view;
-		(*arg).ui = parse_tag_mask(arg_value);
-		(*arg).i = atoi(arg_value2);
+		(*arg).v = NULL;
+		(*arg).v2 = NULL;
+		if (is_tag_mask_str(arg_value)) {
+			(*arg).ui = parse_tag_mask(arg_value);
+			(*arg).i = atoi(arg_value2);
+		} else {
+			// view,<name>[,<monitor>]: resolved when the command runs
+			(*arg).v = strdup(arg_value);
+			(*arg).v2 = arg_value2[0] ? strdup(arg_value2) : NULL;
+		}
 	} else if (strcmp(func_name, "viewcrossmon") == 0) {
 		func = view_cross_monitor;
 		(*arg).ui = parse_tag_mask(arg_value);
@@ -822,6 +836,17 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		func = tag_cross_monitor;
 		(*arg).ui = parse_tag_mask(arg_value);
 		(*arg).v = strdup(arg_value2);
+	} else if (strcmp(func_name, "tag-rename") == 0) {
+		char *end;
+		long tag = strtol(arg_value, &end, 10);
+
+		// The range is checked when the function runs, once tag_num is known
+		if (end == arg_value || *end != '\0' || tag < 1)
+			return NULL;
+		func = tag_rename;
+		(*arg).ui = tag;
+		(*arg).v = strdup(arg_value2);
+		(*arg).v2 = arg_value3[0] ? strdup(arg_value3) : NULL;
 	} else if (strcmp(func_name, "toggletag") == 0) {
 		func = toggle_tag;
 		(*arg).ui = parse_tag_mask(arg_value);
