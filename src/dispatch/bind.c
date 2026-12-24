@@ -206,6 +206,20 @@ int32_t move_client(const Arg *arg) {
 	if ((c->isfullscreen || c->ismaximizescreen) && !is_scroller_layout(c->mon))
 		return 0;
 
+	/* monocle windows share one box, so left/right walks the window order */
+	if (!config.exchange_cross_monitor && is_monocle_layout(c->mon) &&
+		(arg->i == LEFT || arg->i == RIGHT)) {
+		Client *next = c;
+		do
+			next = get_next_stack_client(next, arg->i == LEFT, false);
+		while (next && next != c && !ISFAKETILED(next));
+		if (next && next != c)
+			client_exchange(c, next);
+		if (config.warpcursor)
+			pointer_warp_to_client(c);
+		return 0;
+	}
+
 	Client *tc = direction_select(arg);
 
 	if (!tc) {
