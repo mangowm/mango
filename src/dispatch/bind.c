@@ -246,10 +246,24 @@ int32_t exchange_stack_client(const Arg *arg) {
 bool view_shift_tag(const Arg *arg, int dir);
 bool view_shift_tag_have_client(const Arg *arg, int dir);
 
+static void exit_fullscreen_before_focus_change(Client *sel) {
+	if (!config.focus_exit_fullscreen || !sel)
+		return;
+
+	if (sel->isfullscreen)
+		client_set_fullscreen(sel, 0, true);
+	else if (sel->ismaximizescreen)
+		client_set_maximize_screen(sel, 0, true);
+
+	client_update_border_color(sel);
+}
+
 int32_t focus_direction(const Arg *arg) {
 
 	if (!server.selected_monitor)
 		return 0;
+
+	exit_fullscreen_before_focus_change(server.selected_monitor->sel);
 
 	Client *sel = server.selected_monitor->sel;
 	if (!config.focus_cross_monitor && !server.selected_monitor->isoverview &&
@@ -544,6 +558,10 @@ int32_t focus_stack(const Arg *arg) {
 
 	if (!tc)
 		return 0;
+
+	/* only leave fullscreen/maximize if focus has somewhere to go */
+	if (tc != sel)
+		exit_fullscreen_before_focus_change(sel);
 
 	client_focus(tc, 1, false);
 	if (config.warpcursor)
