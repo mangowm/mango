@@ -20,6 +20,7 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
 | :--- | :--- | :--- |
 | `focus_on_activate` | `1` | Automatically focus windows when they request activation. |
 | `sloppy_focus` | `1` | Focus follows the mouse cursor. |
+| `sloppy_kill` | `1` | When `sloppy_focus = 1` and the focused window closes, focus the window under the cursor in the rearranged layout instead of the previous/next window in the stack; falls back to the topmost visible window if none is under the cursor. |
 | `warp_cursor` | `1` | Warp the cursor to the center of the window when focus changes via keyboard. |
 | `cursor_open_warp` | `0` | Unconditionally warp the cursor to the center of a newly opened window when it receives initial focus. Requires `warp_cursor = 1`. |
 | `cursor_hide_timeout` | `0` | Hide the cursor after `N` seconds of inactivity (`0` to disable). |
