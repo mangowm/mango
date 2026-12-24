@@ -674,6 +674,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->idleinhibit_when_fullscreen = atoi(value);
 	} else if (strcmp(key, "sloppy_focus") == 0) {
 		config->sloppyfocus = atoi(value);
+	} else if (strcmp(key, "sloppy_kill") == 0) {
+		config->sloppy_kill = atoi(value);
 	} else if (strcmp(key, "warp_cursor") == 0) {
 		config->warpcursor = atoi(value);
 	} else if (strcmp(key, "cursor_open_warp") == 0) {
@@ -2601,6 +2603,7 @@ void set_value_default() {
 	config.monocle_right_button_close = 0;
 	config.deck_tab_mode = 1;
 	config.sloppyfocus = 1;
+	config.sloppy_kill = 1;
 	config.gappih = 5;
 	config.gappiv = 5;
 	config.gappoh = 10;
@@ -3016,6 +3019,7 @@ void override_config(void) {
 	config.idleinhibit_when_fullscreen =
 		CLAMP_INT(config.idleinhibit_when_fullscreen, 0, 1);
 	config.sloppyfocus = CLAMP_INT(config.sloppyfocus, 0, 1);
+	config.sloppy_kill = CLAMP_INT(config.sloppy_kill, 0, 1);
 	config.warpcursor = CLAMP_INT(config.warpcursor, 0, 1);
 	config.cursor_open_warp = CLAMP_INT(config.cursor_open_warp, 0, 1);
 	config.drag_corner = CLAMP_INT(config.drag_corner, 0, 4);

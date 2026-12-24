@@ -2685,6 +2685,27 @@ static void client_tag_states_remove(Client *c) {
 	client_tag_states_update(c, NULL, false);
 }
 
+/* Resolve the topmost visible client whose final arranged geometry contains
+ * the pointer. Used after removing a closed client before its focus fallback
+ * is chosen, so the replacement reflects the post-close layout rather than
+ * the dying client that was still under the cursor. */
+static Client *client_under_cursor_on_monitor(double x, double y, Monitor *m) {
+	Client *c = NULL;
+	if (!m || m->isoverview || m->is_ws_overview)
+		return NULL;
+
+	wl_list_for_each(c, &server.focus_stack, flink) {
+		struct wlr_surface *surface = client_surface(c);
+		if (c->iskilling || c->isunglobal || !VISIBLEON(c, m) || !surface ||
+			!surface->mapped)
+			continue;
+		if (c->geom.x <= x && c->geom.y <= y &&
+			c->geom.x + c->geom.width >= x && c->geom.y + c->geom.height >= y)
+			return c;
+	}
+	return NULL;
+}
+
 void handle_client_unmap(struct wl_listener *listener, void *data) {
 	/* Called when the surface is unmapped, and should no longer be shown.
 	 */
@@ -2697,6 +2718,13 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 		focus_offer_client = NULL;
 	c->focus_in_accepted = false;
 #endif
+	bool unmapped_was_focused = unmapped_mon && unmapped_mon->sel == c;
+	bool sloppy_kill_focus =
+		config.sloppyfocus && config.sloppy_kill && unmapped_was_focused &&
+		!c->swallowing && !(client_is_group_member(c) && c->is_group_focus) &&
+		!client_is_unmanaged(c) && unmapped_mon && !unmapped_mon->isoverview &&
+		!unmapped_mon->is_ws_overview && c->mon &&
+		c->mon == server.selected_monitor;
 	/* Capture this before removing c: the generic unmap path keeps using the
 	 * now-empty active tag and can otherwise clear the overview selection. */
 	bool wsov_active_workspace_emptied =
@@ -2766,7 +2794,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 		}
 	}
 
-	if (c->mon && c->mon == server.selected_monitor) {
+	if (c->mon && c->mon == server.selected_monitor && !sloppy_kill_focus) {
 		if (next_stack_client && next_stack_client != c && !c->swallowing) {
 			nextfocus = next_stack_client;
 		} else if (prev_stack_client && prev_stack_client != c &&
@@ -2820,9 +2848,18 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 
 		if (!wl_list_empty(&c->link))
 			wl_list_remove(&c->link);
-		client_set_monitor(c, NULL, 0, true);
+		/* Defer focus until the old monitor has been arranged so that the
+		 * cursor hit test sees the final layout without the closing client. */
+		client_set_monitor(c, NULL, 0, !sloppy_kill_focus);
 		if (!wl_list_empty(&c->flink))
 			wl_list_remove(&c->flink);
+		if (sloppy_kill_focus) {
+			Client *under_cursor_client = client_under_cursor_on_monitor(
+				server.cursor->x, server.cursor->y, server.selected_monitor);
+			if (!under_cursor_client)
+				under_cursor_client = client_focus_top(server.selected_monitor);
+			client_focus(under_cursor_client, 1, false);
+		}
 	}
 
 	if (c->foreign_toplevel) {
