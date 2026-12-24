@@ -280,7 +280,7 @@ static bool client_is_transient_descendant(Client *client, Client *ancestor) {
 	if (client->surface.xwayland->parent == ancestor->surface.xwayland)
 		return true;
 
-	for (size_t depth = 0; depth < 64; depth++) {
+	for (size_t depth = 0; depth < 4; depth++) {
 		Client *parent = client_get_parent(client);
 		if (!parent || parent == client)
 			return false;
@@ -3122,7 +3122,12 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 
 	last_focus_client =
 		server.selected_monitor ? server.selected_monitor->sel : NULL;
-	if (!c || last_focus_client != c)
+	struct wlr_surface *focused_surface =
+		server.seat->pointer_state.focused_surface;
+	Client *focused_client = NULL;
+	LayerSurface *focused_layer = NULL;
+	toplevel_from_wlr_surface(focused_surface, &focused_client, &focused_layer);
+	if ((c && focused_layer) || (!focused_layer && (!c || focused_client != c)))
 		end_xdg_popup_grab();
 
 	if (c && !c->iskilling && !client_is_unmanaged(c) && c->mon) {
