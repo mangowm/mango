@@ -2443,15 +2443,9 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 				!client_surface(c)->mapped ||
 				!overview_client_on_current_tags(c, only_current, current_tags))
 				continue;
-			c->animation.overining = true;
+			c->animation.overining = !c->isglobal && !(c->tags & current_tags);
 			c->animation.overview_transition = true;
-			if (!m->ov_normal_mode)
-				/* Overview modes: finish the entry animation in the unified
-				 * rearrange after entering. */
-				c->animation.overview_enter_anim_set = true;
-			else
-				/* Hot-area entry: set zoom during view arrangement. */
-				c->animation.overview_enter_anim_set = false;
+			c->animation.overview_enter_anim_set = false;
 			overview_backup(c);
 		}
 	} else {
@@ -2473,13 +2467,6 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 
 	/* Finish the entry animation in one place for every overview mode. */
 	if (enter && !m->ov_normal_mode) {
-
-		Client *cc = NULL;
-		wl_list_for_each(cc, &server.clients, link) {
-			if (cc && cc->mon == m && !client_is_unmanaged(cc) &&
-				!client_is_x11_popup(cc) && !(cc->tags & TAG0_MASK))
-				cc->animation.overview_enter_anim_set = false;
-		}
 		arrange(m, true, false);
 	}
 	fix_mon_tagset_from_overview(m);
