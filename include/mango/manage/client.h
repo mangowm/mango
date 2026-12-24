@@ -75,13 +75,15 @@ struct Client {
 	struct wlr_scene_rect *droparea;
 	struct wlr_scene_rect *splitindicator[4];
 	struct wlr_scene_shadow *shadow;
-	struct wlr_scene_rect *shield;
 	struct wlr_scene_blur *blur;
 	struct wlr_scene_tree *scene_surface;
 	struct wlr_scene_tree *image_capture_tree;
 	struct wlr_scene *image_capture_scene;
 	struct wlr_ext_image_capture_source_v1 *image_capture_source;
 	struct wlr_scene_surface *image_capture_scene_surface;
+	struct wlr_scene_rect *shield;
+	struct wlr_scene_rect *drag_card_shield;
+	struct wlr_scene_rect *overview_card_shield;
 	struct wlr_scene_tree *overview_scene_surface;
 	MangoJumpLabel *jump_label_node;
 	MangoDimNode *dim_node;
@@ -107,6 +109,8 @@ struct Client {
 	struct wl_listener configure;
 	struct wl_listener set_hints;
 	struct wl_listener set_geometry;
+	struct wl_listener focus_in;
+	bool focus_in_accepted;
 	struct wl_listener commmitx11;
 	struct wlr_scene_buffer *xwl_root_buffer;
 	float xwayland_scale;	 /* X11 coordinate scale relative to logical
@@ -125,7 +129,7 @@ struct Client {
 	int32_t xdg_geo_x, xdg_geo_y;
 	uint32_t configure_serial;
 	struct wlr_foreign_toplevel_handle_v1 *foreign_toplevel;
-	int32_t isfloating, isurgent, isfullscreen, isfakefullscreen,
+	int32_t isfloating, stayfocused, isurgent, isfullscreen, isfakefullscreen,
 		need_float_size_reduce, isminimized, isoverlay, no_size_hint,
 		ignore_maximize, ignore_minimize, idleinhibit_when_focus,
 		vrr_only_fullscreen, force_render, activation_bypass;
@@ -139,6 +143,11 @@ struct Client {
 	struct wlr_scene_tree *ov_card_tree; /* Overview card tree (root surface
 											plus all subsurface nodes). */
 	struct wl_list ov_card_surfaces;	 /* struct ov_card_surface list */
+	struct wlr_scene_tree *drag_card_tree;
+	struct wsov_live_effects *drag_card_effects;
+	struct wl_list drag_card_surfaces;
+	struct wlr_box drag_card_geom;
+	struct wlr_box drag_card_source_geom;
 
 	struct wlr_xdg_toplevel_decoration_v1 *decoration;
 	struct wl_listener foreign_activate_request;
@@ -184,6 +193,9 @@ struct Client {
 	Client *swallowdby, *swallowing;
 	bool is_clip_to_hide;
 	bool drag_to_tile;
+	bool drag_state_saved;
+	bool drag_was_fullscreen;
+	bool drag_was_maximizescreen;
 	bool scratchpad_switching_mon;
 	bool scratchpad_tagin;
 	bool fake_no_border;
@@ -243,6 +255,16 @@ struct Client {
 	bool snapshot_temp_visible;
 	/* per-frame: surface clipped away by the draw path */
 	bool is_surface_hidden;
+	/* last subsurface-tree clip installed for a native Wayland client */
+	struct wlr_box surface_clip;
+	struct wl_list wayland_scale_surfaces;
+	/* full animated content rect, in scene-surface coordinates */
+	struct wlr_box wayland_scale_view;
+	/* visible part, in root-surface coordinates */
+	struct wlr_box wayland_scale_clip;
+	bool wayland_scale_active;
+	/* temporarily hidden while workspace overview renders offscreen previews */
+	bool wsov_hidden;
 };
 
 #define CLIENT_GROUP_PREV_OFF offsetof(Client, group_prev)
@@ -256,7 +278,10 @@ bool client_init_unmanaged(Client *c);
 void client_park(Client *c);
 void client_unpark(Client *c, Client *anchor);
 bool client_is_parked(Client *c);
-void apply_rule_properties(Client *c, const ConfigWinRule *r);
+void reset_fixed_rule_properties(Client *c);
+void apply_fixed_rule_properties(Client *c, const ConfigWinRule *r);
+void apply_runtime_rule_properties(Client *c, const ConfigWinRule *r);
+void apply_initial_rule_properties(Client *c, const ConfigWinRule *r);
 bool is_window_rule_matches(const ConfigWinRule *r, const char *appid,
 							const char *title);
 void client_swap_layout_properties(Client *c1, Client *c2);
@@ -282,6 +307,7 @@ int32_t toplevel_from_wlr_surface(struct wlr_surface *s, Client **pc,
 
 /* The others */
 void client_activate_surface(struct wlr_surface *s, int32_t activated);
+void client_cancel_focus_offer(void);
 const char *client_get_appid(Client *c);
 uint32_t get_client_tag_idx(const Client *c);
 int32_t client_get_pid(Client *c);
@@ -326,7 +352,6 @@ void client_set_maximized(Client *c, bool maximized);
 void client_set_tiled(Client *c, uint32_t edges);
 void client_sync_tiled_hint(Client *c);
 
-int32_t client_should_ignore_focus(Client *c);
 int32_t client_is_x11_popup(Client *c);
 int32_t client_should_global(Client *c);
 int32_t client_should_overtop(Client *c);
@@ -352,7 +377,7 @@ Client *direction_select(const Arg *arg);
  * will focus the topmost client of this mon, when actually will
  * only return that client */
 Client *client_focus_top(Monitor *m);
-Client *get_next_stack_client(Client *c, bool reverse);
+Client *get_next_stack_client(Client *c, bool reverse, bool skip_master);
 float *get_border_color(Client *c);
 float *get_dim_color(Client *c);
 
@@ -360,7 +385,7 @@ int32_t is_single_bit_set(uint32_t x);
 bool client_only_in_one_tag(Client *c);
 bool client_is_in_same_stack(Client *sc, Client *tc, Client *fc);
 Client *get_focused_stack_client(Client *sc, Client *custom_focus_client);
-void apply_rule_properties(Client *c, const ConfigWinRule *r);
+void apply_initial_rule_properties(Client *c, const ConfigWinRule *r);
 void set_float_malposition(Client *tc);
 void client_reset_mon_tags(Client *c, Monitor *mon, uint32_t newtags);
 void check_match_tag_floating_rule(Client *c, Monitor *mon);
@@ -395,7 +420,8 @@ void iter_xdg_scene_buffers(struct wlr_scene_buffer *buffer, int32_t sx,
 void scene_buffer_apply_opacity(struct wlr_scene_buffer *buffer, int32_t sx,
 								int32_t sy, void *data);
 void client_set_opacity(Client *c, double opacity);
-void client_focus(Client *c, int32_t lift);
+bool client_stay_focused_blocks(Client *incoming);
+void client_focus(Client *c, int32_t lift, bool sloppy);
 void client_ensure_constraint(Client *c);
 void client_active(Client *c);
 void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
@@ -417,10 +443,9 @@ void reset_maximizescreen_size(Client *c);
 void set_minimized(Client *c);
 void unminimize(Client *c);
 void exit_scroller_stack(Client *c);
-void clear_fullscreen_and_maximized_state(Monitor *m);
+void clear_visible_fullscreen_and_maximize_screen_state(Monitor *m);
 
-/* Clears the fullscreen flag and restores the border zeroed at fullscreen. */
-void clear_fullscreen_flag(Client *c);
+void clear_fullscreen_and_maximize_screen_state(Client *c);
 void client_pending_fullscreen_state(Client *c, int32_t isfullscreen);
 void client_pending_maximized_state(Client *c, int32_t ismaximized);
 void client_pending_minimized_state(Client *c, int32_t isminimized);
@@ -523,6 +548,7 @@ void handle_xwayland_surface_set_hints(struct wl_listener *listener,
 void handle_xwayland_ready(struct wl_listener *listener, void *data);
 void handle_xwayland_surface_set_geometry(struct wl_listener *listener,
 										  void *data);
+void handle_xwayland_surface_focus_in(struct wl_listener *listener, void *data);
 
 #endif
 

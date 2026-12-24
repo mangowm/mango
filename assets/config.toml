@@ -43,11 +43,13 @@ fade_out_begin_opacity = 0.8
 animation_duration_move = 500
 animation_duration_open = 400
 animation_duration_tag = 350
+animation_duration_overview = 300
 animation_duration_close = 800
 animation_duration_focus = 0
 animation_curve_open = [0.46, 1.0, 0.29, 1]
 animation_curve_move = [0.46, 1.0, 0.29, 1]
 animation_curve_tag = [0.46, 1.0, 0.29, 1]
+animation_curve_overview = [0.46, 1.0, 0.29, 1]
 animation_curve_close = [0.08, 0.92, 0, 1]
 animation_curve_focus = [0.46, 1.0, 0.29, 1]
 animation_curve_opacity_fade_out = [0.5, 0.5, 0.5, 0.5]
@@ -96,15 +98,33 @@ overview_gap_outer = 30
 overcircle_center_ratio = 0.5
 title_message_bar_height = 52
 title_message_bar_gap = 20
+workspace_overview_border_width = 2
+workspace_overview_gap = 5
+workspace_overview_drag_threshold = 5
+workspace_overview_occupied_keep_seen_tags = 1
+workspace_overview_scroll_direction = "vertical"
+workspace_overview_scroll_ratio = 0.8
+workspace_overview_drag_scroll_speed = 1.5
+workspace_overview_scroll_decel_start_interval = 50
+workspace_overview_scroll_decel_gain = 0.5
+workspace_overview_focused_dim_opacity = 0.0
+workspace_overview_unfocused_dim_opacity = 0.2
+animation_duration_workspace_overview_open = 260
+animation_duration_workspace_overview_close = 260
+animation_duration_workspace_overview_move = 382
+animation_curve_workspace_overview_open = [0.333333, 1.0, 0.666667, 1.0]
+animation_curve_workspace_overview_close = [0.333333, 1.0, 0.666667, 1.0]
+animation_curve_workspace_overview_move = [0.26, 0.99, 0.26, 1.0]
 
 # Misc
 no_border_when_single = 0
-axis_bind_apply_timeout = 100
 focus_on_activate = 1
+axis_bind_apply_timeout = 100
 idle_inhibit_ignore_visible = 0
 idle_inhibit_when_fullscreen = 0
 sloppy_focus = 1
 warp_cursor = 1
+cursor_open_warp = 0
 focus_cross_monitor = 0
 focus_direction_only_zone_overlap = 1
 focus_cross_tag = 0
@@ -113,7 +133,6 @@ snap_distance = 30
 float_full_to_top = 0
 cursor_size = 24
 drag_tile_to_tile = 1
-drag_tile_small = 1
 
 # keyboard
 repeat_rate = 25
@@ -172,8 +191,11 @@ overlay_color = 0x14a57cff
 "SUPER+m" = "quit"
 "ALT+q" = "killclient,"
 
+# workspace overview
+"SUPER+Tab" = "toggleworkspaceoverview,all"
+"ALT+Tab" = "overcircle,next"
+
 # switch window focus
-"SUPER+Tab" = "focusstack,next"
 "ALT+Left" = "focusdir,left"
 "ALT+Right" = "focusdir,right"
 "ALT+Up" = "focusdir,up"
@@ -187,7 +209,6 @@ overlay_color = 0x14a57cff
 
 # switch window status
 "SUPER+g" = "toggleglobal,"
-"ALT+Tab" = "togglejump,"
 "ALT+backslash" = "togglefloating,"
 "ALT+a" = "togglemaximizescreen,"
 "ALT+f" = "togglefullscreen,"
@@ -287,8 +308,8 @@ overlay_color = 0x14a57cff
 "none+down+3" = "focusdir,down"
 "none+right+4" = "viewprev_have_client"
 "none+left+4" = "viewnext_have_client"
-"none+up+4" = "enteroverview"
-"none+down+4" = "leaveoverview"
+"none+up+4" = "enterworkspaceoverview"
+"none+down+4" = "leaveworkspaceoverview"
 
 # layout support:
 # tile,scroller,grid,deck,monocle,center_tile,vertical_tile,vertical_scroller

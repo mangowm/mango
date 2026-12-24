@@ -1,4 +1,5 @@
 #include "mango/manage/layer.h"
+#include "mango/animation/common.h"
 #include "mango/animation/layer.h"
 #include "mango/common/log.h"
 #include "mango/common/scene_node.h"
@@ -10,6 +11,7 @@
 #include "mango/layout/arrange.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <scenefx/types/wlr_scene.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
@@ -45,7 +47,7 @@ void layer_focus(LayerSurface *l) {
 	if (server.session_locked)
 		return;
 
-	client_focus(NULL, 0);
+	client_focus(NULL, 0, false);
 	mango_im_relay_set_focus(server.input_method_relay,
 							 l->layer_surface->surface);
 	client_notify_enter(l->layer_surface->surface,
@@ -105,7 +107,7 @@ void reset_exclusive_layers_focus(Monitor *m) {
 	}
 
 	if (neet_change_focus_to_client) {
-		client_focus(client_focus_top(server.selected_monitor), 1);
+		client_focus(client_focus_top(server.selected_monitor), 1, false);
 	}
 }
 
@@ -210,6 +212,7 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 
 	// Initializes the geometry position.
 	get_layer_target_geometry(l, &l->geom);
+	l->animation.current = l->geom;
 
 	l->no_animation = 0;
 	l->dirty = false;
@@ -238,6 +241,8 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 	// Initializes the shield.
 	l->shield =
 		wlr_scene_rect_create(l->scene, 0, 0, (float[4]){0, 0, 0, 0xff});
+	/* Keep the shield input-active so node_at_point() resolves it to this
+	 * layer surface. */
 	wlr_scene_node_lower_to_bottom(&l->shield->node);
 	wlr_scene_node_set_enabled(&l->shield->node, false);
 
@@ -258,7 +263,8 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 
 	// Initializes the animation.
 	if (config.animations && config.layer_animations && !l->no_animation) {
-		l->animation.duration = config.animation_duration_open;
+		l->animation.duration =
+			animation_duration_for_type(OPEN, config.animation_duration_open);
 		l->animation.action = OPEN;
 		layer_set_pending_state(l);
 	} else {
@@ -270,6 +276,7 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 	// exclusive surface.
 	arrange_layers(l->mon);
 	reset_exclusive_layers_focus(l->mon);
+	workspace_overview_layers_changed(l);
 	printstatus(IPC_WATCH_LAST_OPEN_SURFACE);
 }
 
@@ -312,6 +319,7 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 	// Empty buffer: only hides; the mapped state is unchanged.
 	if (l->mapped && !layer_surface->surface->buffer) {
 		wlr_scene_node_set_enabled(&l->scene->node, false);
+		workspace_overview_layers_changed(l);
 		return;
 	} else {
 		wlr_scene_node_set_enabled(&l->scene->node, true);
@@ -331,7 +339,8 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 			layer_surface->current.layer !=
 				ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
 			l->animation.action = MOVE;
-			l->animation.duration = config.animation_duration_move;
+			l->animation.duration = animation_duration_for_type(
+				MOVE, config.animation_duration_move);
 			l->need_output_flush = true;
 			layer_set_pending_state(l);
 		} else {
@@ -356,8 +365,12 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 
 	layer_flush_blur_background(l);
 
-	if (layer_surface->current.committed == 0 && !mapped_changed)
+	if (layer_surface->current.committed == 0 && !mapped_changed) {
+		/* Buffer-only commits do not change the layer state, but they still
+		 * need to refresh workspace previews. */
+		workspace_overview_layers_changed(l);
 		return;
+	}
 	l->mapped = layer_surface->surface->mapped;
 
 	if (layer_surface->current.committed & WLR_LAYER_SURFACE_V1_STATE_LAYER) {
@@ -380,6 +393,8 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 		WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY) {
 		reset_exclusive_layers_focus(l->mon);
 	}
+
+	workspace_overview_layers_changed(l);
 
 	if (mapped_changed) {
 		pointer_process_motion(0, NULL, 0, 0, 0, 0);
@@ -432,6 +447,10 @@ bool popup_unconstrain(Popup *popup) {
 	}
 
 	wlr_xdg_popup_unconstrain_from_box(wlr_popup, &constraint_box);
+	if (type == XDGShell && wlr_popup->parent == client_surface(c)) {
+		wlr_popup->scheduled.geometry.x += c->bw;
+		wlr_popup->scheduled.geometry.y += c->bw;
+	}
 	return false;
 }
 
@@ -444,7 +463,7 @@ void handle_popup_destroy(struct wl_listener *listener, void *data) {
 		popup->commit.notify = NULL;
 	}
 	if (server.selected_monitor && server.selected_monitor->sel)
-		client_focus(server.selected_monitor->sel, 1);
+		client_focus(server.selected_monitor->sel, 1, false);
 	free(popup);
 }
 
@@ -459,7 +478,14 @@ void handle_popup_commit(struct wl_listener *listener, void *data) {
 	if (!wlr_popup->base->initial_commit)
 		return;
 
-	if (!wlr_popup->parent || !wlr_popup->parent->data) {
+	/*
+	 * Popups may commit before their parent surface is mapped. In that case
+	 * the parent has no scene tree yet, and its data pointer may still hold a
+	 * tree from an earlier scene lifetime. Touching it here trips wlroots'
+	 * scene-node assertions, so reject the popup instead.
+	 */
+	if (!wlr_popup->parent || !wlr_popup->parent->mapped ||
+		!wlr_popup->parent->data) {
 		should_destroy = true;
 		goto cleanup_popup_commit;
 	}
@@ -581,12 +607,15 @@ void handle_layer_surface_unmap(struct wl_listener *listener, void *data) {
 
 	if (l->layer_surface->output && (l->mon = l->layer_surface->output->data))
 		arrange_layers(l->mon);
+	workspace_overview_layers_changed(l);
 
 	reset_exclusive_layers_focus(l->mon);
 
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 	layer_flush_blur_background(l);
-	wlr_scene_node_destroy(&l->shadow->node);
-	l->shadow = NULL;
+	if (l->shadow) {
+		wlr_scene_node_destroy(&l->shadow->node);
+		l->shadow = NULL;
+	}
 	l->being_unmapped = false;
 }

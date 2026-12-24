@@ -11,17 +11,20 @@
 #include "mango/input/device.h"
 #include "mango/input/keyboard.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/ipc/ipc.h"
 #include "mango/layout/arrange.h"
 #include "mango/layout/dwindle.h"
 #include "mango/layout/layout.h"
 #include "mango/layout/overview.h"
 #include "mango/layout/scroll.h"
+#include "mango/layout/tag_ratio.h"
 #include "mango/manage/client.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
 #include "mango/overview/overview.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <wlr/backend.h>
@@ -231,9 +234,9 @@ int32_t exchange_stack_client(const Arg *arg) {
 	if (!c || c->isfloating || c->isfullscreen || c->ismaximizescreen)
 		return 0;
 	if (arg->i == NEXT) {
-		tc = get_next_stack_client(c, false);
+		tc = get_next_stack_client(c, false, false);
 	} else {
-		tc = get_next_stack_client(c, true);
+		tc = get_next_stack_client(c, true, false);
 	}
 	if (tc)
 		client_exchange(c, tc);
@@ -247,6 +250,22 @@ int32_t focus_direction(const Arg *arg) {
 
 	if (!server.selected_monitor)
 		return 0;
+
+	Client *sel = server.selected_monitor->sel;
+	if (!config.focus_cross_monitor && !server.selected_monitor->isoverview &&
+		is_monocle_layout(server.selected_monitor) && sel && !sel->isfloating &&
+		(arg->i == LEFT || arg->i == RIGHT)) {
+		Client *tab_target = tab_get_adjacent_member(sel, arg->i == RIGHT);
+		if (tab_target) {
+			client_focus(tab_target, 1, false);
+			if (config.warpcursor)
+				pointer_warp_to_client(tab_target);
+			return 0;
+		}
+		Arg a = *arg;
+		a.i = (arg->i == LEFT) ? PREV : NEXT;
+		return focus_stack(&a);
+	}
 
 	Client *c = NULL;
 	c = direction_select(arg);
@@ -266,7 +285,7 @@ int32_t focus_direction(const Arg *arg) {
 		}
 	}
 	if (c) {
-		client_focus(c, 1);
+		client_focus(c, 1, false);
 		if (config.warpcursor)
 			pointer_warp_to_client(c);
 	} else {
@@ -298,7 +317,7 @@ int32_t focus_window_or_workspace(const Arg *arg) {
 	if (!server.selected_monitor->isoverview)
 		c = get_focused_stack_client(c, arg->tc);
 	if (c && c->mon == server.selected_monitor) {
-		client_focus(c, 1);
+		client_focus(c, 1, false);
 		if (config.warpcursor)
 			pointer_warp_to_client(c);
 		return 0;
@@ -460,7 +479,7 @@ int32_t focus_last(const Arg *arg) {
 		return 0;
 
 	if ((int32_t)tc->tags > 0) {
-		client_focus(tc, 1);
+		client_focus(tc, 1, false);
 		target = get_tags_first_tag(tc->tags);
 		client_switch_view(&(Arg){.ui = target}, true);
 	}
@@ -505,11 +524,11 @@ int32_t focus_monitor(const Arg *arg) {
 	c = arg->tc ? arg->tc : client_focus_top(server.selected_monitor);
 	if (!c) {
 		server.selected_monitor->sel = NULL;
-		wlr_seat_pointer_notify_clear_focus(server.seat);
-		wlr_seat_keyboard_notify_clear_focus(server.seat);
-		client_focus(NULL, 0);
+		mango_seat_pointer_notify_clear_focus(server.seat);
+		mango_seat_keyboard_notify_clear_focus(server.seat);
+		client_focus(NULL, 0, false);
 	} else
-		client_focus(c, 1);
+		client_focus(c, 1, false);
 
 	return 0;
 }
@@ -520,16 +539,13 @@ int32_t focus_stack(const Arg *arg) {
 
 	if (!sel)
 		return 0;
-	if (arg->i == NEXT) {
-		tc = get_next_stack_client(sel, false);
-	} else {
-		tc = get_next_stack_client(sel, true);
-	}
+
+	tc = get_next_stack_client(sel, arg->i != NEXT, arg->i2);
 
 	if (!tc)
 		return 0;
 
-	client_focus(tc, 1);
+	client_focus(tc, 1, false);
 	if (config.warpcursor)
 		pointer_warp_to_client(tc);
 	return 0;
@@ -555,12 +571,12 @@ int32_t over_circle(const Arg *arg) {
 		!server.selected_monitor->is_jump_mode &&
 		!server.selected_monitor->ov_normal_mode && sel) {
 		server.selected_monitor->ov_tab_layout = 1;
-		Client *tc = next ? get_next_stack_client(sel, false)
-						  : get_next_stack_client(sel, true);
+		Client *tc = next ? get_next_stack_client(sel, false, false)
+						  : get_next_stack_client(sel, true, false);
 		if (!tc)
 			return 0;
 
-		client_focus(tc, 1);
+		client_focus(tc, 1, false);
 
 		arrange(server.selected_monitor, true, false);
 		return 0;
@@ -677,7 +693,6 @@ int32_t increase_outer_vertical_gap(const Arg *arg) {
 
 int32_t set_master_factor(const Arg *arg) {
 	float f;
-	Client *c = NULL;
 
 	if (!arg || !server.selected_monitor ||
 		!server.selected_monitor->pertag
@@ -691,13 +706,8 @@ int32_t set_master_factor(const Arg *arg) {
 	if (f < 0.1 || f > 0.9)
 		return 0;
 
-	server.selected_monitor->pertag
-		->mfacts[get_mon_curtag(server.selected_monitor)] = f;
-	wl_list_for_each(c, &server.clients, link) {
-		if (VISIBLEON(c, server.selected_monitor) && ISTILED(c)) {
-			c->master_mfact_per = f;
-		}
-	}
+	tag_ratio_state_set_master_mfact(
+		server.selected_monitor, get_mon_curtag(server.selected_monitor), f);
 	arrange(server.selected_monitor, false, false);
 	return 0;
 }
@@ -739,8 +749,9 @@ int32_t smart_kill_client(const Arg *arg) {
 
 	c->tags = remaining_tags;
 	client_reparent_group(c);
-	client_focus(client_focus_top(server.selected_monitor), 1);
+	client_focus(client_focus_top(server.selected_monitor), 1, false);
 	arrange(c->mon, false, false);
+	workspace_overview_client_tags_changed(c);
 	return 0;
 }
 
@@ -937,7 +948,8 @@ int32_t restore_minimized(const Arg *arg) {
 	c->is_pending_open_animation = true;
 	client_set_floating(c, isfloating_before_scratchpad, true);
 	client_update_border_color(c);
-	client_focus(c, 1);
+	client_focus(c, 1, false);
+	workspace_overview_client_tags_changed(c);
 	pointer_warp_to_client(c);
 	return 0;
 }
@@ -952,7 +964,8 @@ int32_t set_layout(const Arg *arg) {
 			server.selected_monitor->pertag
 				->ltidxs[get_mon_curtag(server.selected_monitor)] =
 				&layouts[jk];
-			clear_fullscreen_and_maximized_state(server.selected_monitor);
+			clear_visible_fullscreen_and_maximize_screen_state(
+				server.selected_monitor);
 			arrange(server.selected_monitor, false, false);
 			printstatus(IPC_WATCH_ARRANGGE);
 			return 0;
@@ -1305,7 +1318,14 @@ int32_t spawn_shell(const Arg *arg) {
 	// hand the child an activation token so it can request activation
 	const char *activation_token = xdg_activation_v1_export_token();
 
-	if (fork() == 0) {
+	pid_t pid = fork();
+	if (pid < 0) {
+		mango_error(true, WLR_ERROR,
+					"mango: fork failed while executing command '%s': %s\n",
+					(char *)arg->v, strerror(errno));
+		return 0;
+	}
+	if (pid == 0) {
 		if (activation_token)
 			setenv("XDG_ACTIVATION_TOKEN", activation_token, 1);
 
@@ -1329,28 +1349,47 @@ int32_t spawn(const Arg *arg) {
 
 	// hand the child an activation token so it can request activation
 	const char *activation_token = xdg_activation_v1_export_token();
+	// wordexp allocates memory, so expand before forking.
+	wordexp_t p = {0};
+	int ret = wordexp(arg->v, &p, 0);
+	if (ret != 0) {
+		if (ret == WRDE_NOSPACE)
+			wordfree(&p);
+		mango_error(true, WLR_ERROR, "mango: wordexp failed for command '%s'\n",
+					(char *)arg->v);
+		return 0;
+	}
 
-	if (fork() == 0) {
+	if (p.we_wordc == 0 || !p.we_wordv || !p.we_wordv[0]) {
+		mango_error(true, WLR_ERROR,
+					"mango: command '%s' expanded to an empty command\n",
+					(char *)arg->v);
+		wordfree(&p);
+		return 0;
+	}
+
+	pid_t pid = fork();
+	if (pid < 0) {
+		mango_error(true, WLR_ERROR,
+					"mango: fork failed while executing command '%s': %s\n",
+					(char *)arg->v, strerror(errno));
+		wordfree(&p);
+		return 0;
+	}
+	if (pid == 0) {
 		if (activation_token)
 			setenv("XDG_ACTIVATION_TOKEN", activation_token, 1);
 
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
 
-		wordexp_t p;
-		if (wordexp(arg->v, &p, 0) != 0) {
-			mango_error(true, WLR_DEBUG, "mango: wordexp failed for '%s'\n",
-						(char *)arg->v);
-			_exit(EXIT_FAILURE);
-		}
-
 		execvp(p.we_wordv[0], p.we_wordv);
 
 		mango_error(true, WLR_DEBUG, "mango: execvp '%s' failed: %s\n",
 					p.we_wordv[0], strerror(errno));
-		wordfree(&p);
 		_exit(EXIT_FAILURE);
 	}
+	wordfree(&p);
 	return 0;
 }
 
@@ -1410,7 +1449,7 @@ int32_t switch_keyboard_layout(const Arg *arg) {
 								  next);
 
 	wlr_seat_set_keyboard(server.seat, keyboard);
-	wlr_seat_keyboard_notify_modifiers(server.seat, &keyboard->modifiers);
+	mango_seat_keyboard_notify_modifiers(server.seat, &keyboard->modifiers);
 
 	InputDevice *id;
 	wl_list_for_each(id, &server.input_devices, link) {
@@ -1425,8 +1464,6 @@ int32_t switch_keyboard_layout(const Arg *arg) {
 
 		wlr_keyboard_notify_modifiers(tkb, depressed, latched, locked_mods,
 									  next);
-		wlr_seat_set_keyboard(server.seat, tkb);
-		wlr_seat_keyboard_notify_modifiers(server.seat, &tkb->modifiers);
 	}
 
 	printstatus(IPC_WATCH_KB_LAYOUT);
@@ -1474,7 +1511,8 @@ int32_t switch_layout(const Arg *arg) {
 				break;
 			}
 		}
-		clear_fullscreen_and_maximized_state(server.selected_monitor);
+		clear_visible_fullscreen_and_maximize_screen_state(
+			server.selected_monitor);
 		arrange(server.selected_monitor, false, false);
 		printstatus(IPC_WATCH_ARRANGGE);
 		return 0;
@@ -1485,7 +1523,8 @@ int32_t switch_layout(const Arg *arg) {
 				   server.selected_monitor->pertag->ltidxs[tag]->name) == 0) {
 			server.selected_monitor->pertag->ltidxs[tag] =
 				jk == LENGTH(layouts) - 1 ? &layouts[0] : &layouts[jk + 1];
-			clear_fullscreen_and_maximized_state(server.selected_monitor);
+			clear_visible_fullscreen_and_maximize_screen_state(
+				server.selected_monitor);
 			arrange(server.selected_monitor, false, false);
 			printstatus(IPC_WATCH_ARRANGGE);
 			return 0;
@@ -1547,7 +1586,7 @@ int32_t tag_monitor(const Arg *arg) {
 	target = get_tags_first_tag(c->tags);
 
 	client_switch_view(&(Arg){.ui = target}, true);
-	client_focus(c, 1);
+	client_focus(c, 1, false);
 	if (c->isfloating) {
 		resize(c, c->geom, (ResizeOpts){.interact = 1});
 	} else {
@@ -1560,7 +1599,6 @@ int32_t tag_monitor(const Arg *arg) {
 }
 
 int32_t tag_silent(const Arg *arg) {
-	Client *fc = NULL;
 	Client *target_client =
 		arg->tc
 			? arg->tc
@@ -1572,13 +1610,7 @@ int32_t tag_silent(const Arg *arg) {
 	target_client->tags =
 		(arg->ui & TAG0_MASK) ? TAG0_MASK : (arg->ui & TAGMASK);
 	client_reparent_group(target_client);
-	wl_list_for_each(fc, &server.clients, link) {
-		if (fc && fc != target_client && target_client->tags & fc->tags &&
-			ISFULLSCREEN(fc) && !target_client->isfloating) {
-			clear_fullscreen_flag(fc);
-		}
-	}
-	client_focus(client_focus_top(server.selected_monitor), 1);
+	client_focus(client_focus_top(server.selected_monitor), 1, false);
 	arrange(target_client->mon, false, false);
 	return 0;
 }
@@ -1750,7 +1782,7 @@ static void special_tag_prepare_target(Monitor *target) {
 
 // toggle the special workspace view on a given monitor
 void toggle_special_tag_mon(Monitor *m) {
-	if (!m || m->isoverview)
+	if (!m || m->isoverview || workspace_overview_is_active_on(m))
 		return;
 
 	set_selected_monitor(m);
@@ -1773,7 +1805,8 @@ int32_t toggle_special_tag(const Arg *arg) {
 }
 
 static void tag_special_tag_internal(const Arg *arg, bool silent) {
-	if (!server.selected_monitor)
+	if (!server.selected_monitor ||
+		workspace_overview_is_active_on(server.selected_monitor))
 		return;
 	Client *c = arg->tc ? arg->tc : server.selected_monitor->sel;
 	if (!c)
@@ -1882,6 +1915,8 @@ int32_t toggle_global(const Arg *arg) {
 	}
 	c->isglobal ^= 1;
 	client_update_border_color(c);
+	if (workspace_overview_is_active_on(c->mon))
+		arrange(c->mon, false, false);
 	return 0;
 }
 
@@ -1938,6 +1973,8 @@ int32_t toggle_overlay(const Arg *arg) {
 
 	client_reparent_group(c);
 	client_update_border_color(c);
+	if (workspace_overview_is_active_on(c->mon))
+		arrange(c->mon, false, false);
 	return 0;
 }
 
@@ -1972,8 +2009,9 @@ int32_t toggle_tag(const Arg *arg) {
 	if (newtags) {
 		sel->tags = newtags;
 		client_reparent_group(sel);
-		client_focus(client_focus_top(server.selected_monitor), 1);
+		client_focus(client_focus_top(server.selected_monitor), 1, false);
 		arrange(server.selected_monitor, false, false);
+		workspace_overview_client_tags_changed(sel);
 	}
 	printstatus(IPC_WATCH_ARRANGGE);
 	return 0;
@@ -1982,7 +2020,6 @@ int32_t toggle_tag(const Arg *arg) {
 void toggle_view_on_monitor(const Arg *arg, Monitor *m) {
 	uint32_t newtagset;
 	uint32_t target;
-	Client *c = NULL;
 
 	if (!m || m->isoverview)
 		return;
@@ -1992,14 +2029,13 @@ void toggle_view_on_monitor(const Arg *arg, Monitor *m) {
 	newtagset = m->tagset[m->seltags] ^ (target & TAGMASK);
 
 	if (newtagset) {
+		uint32_t oldtag = m->pertag->curtag;
 		m->tagset[m->seltags] = newtagset;
-		client_focus(client_focus_top(m), 1);
-		wl_list_for_each(c, &server.clients, link) {
-			if (VISIBLEON(c, m) && ISTILED(c)) {
-				set_size_per(m, c, true);
-			}
-		}
-		arrange(m, false, false);
+		m->pertag->curtag = get_tags_first_tag_num(newtagset);
+		if (oldtag != m->pertag->curtag)
+			m->pertag->prevtag = oldtag;
+		client_focus(client_focus_top(m), 1, false);
+		arrange(m, false, true);
 	}
 	printstatus(IPC_WATCH_ARRANGGE);
 }
@@ -2256,7 +2292,7 @@ int32_t combo_view(const Arg *arg) {
 	if (server.tag_combo) {
 		server.selected_monitor->tagset[server.selected_monitor->seltags] |=
 			newtags;
-		client_focus(client_focus_top(server.selected_monitor), 1);
+		client_focus(client_focus_top(server.selected_monitor), 1, false);
 		arrange(server.selected_monitor, false, false);
 	} else {
 		server.tag_combo = true;
@@ -2294,7 +2330,7 @@ int32_t zoom(const Arg *arg) {
 	wl_list_remove(&sel->link);
 	wl_list_insert(&server.clients, &sel->link);
 
-	client_focus(sel, 1);
+	client_focus(sel, 1, false);
 	arrange(server.selected_monitor, false, false);
 	return 0;
 }
@@ -2344,7 +2380,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 	bool only_current = false;
 	uint32_t current_tags = 0;
 
-	if (!arg || !m)
+	if (!arg || !m || m->is_ws_overview)
 		return;
 
 	only_current = arg->i == 1;
@@ -2390,7 +2426,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 	}
 
 	if (enter) {
-		wlr_seat_pointer_clear_focus(server.seat);
+		mango_seat_pointer_clear_focus(server.seat);
 
 		if (server.cursor_hidden) {
 			pointer_cursor_activity();
@@ -2408,12 +2444,13 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 				!overview_client_on_current_tags(c, only_current, current_tags))
 				continue;
 			c->animation.overining = true;
-			if (!m->is_jump_mode && !m->ov_normal_mode)
-				/* Tab layout: skip view arrangement first; set it when the
-				 * unified rearrange runs after entering. */
+			c->animation.overview_transition = true;
+			if (!m->ov_normal_mode)
+				/* Overview modes: finish the entry animation in the unified
+				 * rearrange after entering. */
 				c->animation.overview_enter_anim_set = true;
 			else
-				/* Other modes: set zoom during view arrangement. */
+				/* Hot-area entry: set zoom during view arrangement. */
 				c->animation.overview_enter_anim_set = false;
 			overview_backup(c);
 		}
@@ -2426,6 +2463,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 			if (c && c->mon == m && !c->iskilling && !client_is_unmanaged(c) &&
 				!c->isunglobal && !c->isminimized && !client_is_x11_popup(c) &&
 				client_surface(c)->mapped && !(c->tags & TAG0_MASK)) {
+				c->animation.overview_transition = true;
 				overview_restore(c, &(Arg){.ui = target});
 			}
 		}
@@ -2433,8 +2471,8 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 
 	client_view_on_monitor(&(Arg){.ui = target}, false, m, true);
 
-	/* Tab layout: rearrange after entering. */
-	if (enter && !m->is_jump_mode && !m->ov_normal_mode) {
+	/* Finish the entry animation in one place for every overview mode. */
+	if (enter && !m->ov_normal_mode) {
 
 		Client *cc = NULL;
 		wl_list_for_each(cc, &server.clients, link) {
@@ -2448,7 +2486,7 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 	refresh_monitors_workspaces_status(m);
 
 	if (!enter && sel && (sel->tags & target)) {
-		client_focus(sel, 1);
+		client_focus(sel, 1, false);
 	}
 
 	return;
@@ -2485,16 +2523,13 @@ int32_t toggle_jump(const Arg *arg) {
 	if (!server.selected_monitor)
 		return 0;
 
-	if (!server.selected_monitor->isoverview) {
-		begin_jump_mode(server.selected_monitor);
-		toggle_overview(arg);
+	if (server.selected_monitor->is_ws_overview)
 		return 0;
-	}
 
-	if (server.selected_monitor->isoverview) {
-		toggle_overview(arg);
-	}
+	if (!server.selected_monitor->isoverview)
+		begin_jump_mode(server.selected_monitor);
 
+	toggle_overview(arg);
 	return 0;
 }
 

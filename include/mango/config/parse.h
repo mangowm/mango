@@ -73,6 +73,52 @@ enum render_bit_depth {
 	MANGO_RENDER_BIT_DEPTH_10,
 };
 
+enum animation_curve_type {
+	ANIMATION_CURVE_BEZIER,
+	ANIMATION_CURVE_NAMED,
+};
+
+enum animation_easing {
+	ANIMATION_EASING_LINEAR,
+	ANIMATION_EASING_EASE_IN_SINE,
+	ANIMATION_EASING_EASE_OUT_SINE,
+	ANIMATION_EASING_EASE_IN_OUT_SINE,
+	ANIMATION_EASING_EASE_IN_QUAD,
+	ANIMATION_EASING_EASE_OUT_QUAD,
+	ANIMATION_EASING_EASE_IN_OUT_QUAD,
+	ANIMATION_EASING_EASE_IN_CUBIC,
+	ANIMATION_EASING_EASE_OUT_CUBIC,
+	ANIMATION_EASING_EASE_IN_OUT_CUBIC,
+	ANIMATION_EASING_EASE_IN_QUART,
+	ANIMATION_EASING_EASE_OUT_QUART,
+	ANIMATION_EASING_EASE_IN_OUT_QUART,
+	ANIMATION_EASING_EASE_IN_QUINT,
+	ANIMATION_EASING_EASE_OUT_QUINT,
+	ANIMATION_EASING_EASE_IN_OUT_QUINT,
+	ANIMATION_EASING_EASE_IN_EXPO,
+	ANIMATION_EASING_EASE_OUT_EXPO,
+	ANIMATION_EASING_EASE_IN_OUT_EXPO,
+	ANIMATION_EASING_EASE_IN_CIRC,
+	ANIMATION_EASING_EASE_OUT_CIRC,
+	ANIMATION_EASING_EASE_IN_OUT_CIRC,
+	ANIMATION_EASING_EASE_IN_BACK,
+	ANIMATION_EASING_EASE_OUT_BACK,
+	ANIMATION_EASING_EASE_IN_OUT_BACK,
+	ANIMATION_EASING_EASE_IN_ELASTIC,
+	ANIMATION_EASING_EASE_OUT_ELASTIC,
+	ANIMATION_EASING_EASE_IN_OUT_ELASTIC,
+	ANIMATION_EASING_EASE_IN_BOUNCE,
+	ANIMATION_EASING_EASE_OUT_BOUNCE,
+	ANIMATION_EASING_EASE_IN_OUT_BOUNCE,
+	ANIMATION_EASING_SNAPPY,
+};
+
+typedef struct AnimationCurve {
+	enum animation_curve_type type;
+	enum animation_easing easing;
+	double bezier[4];
+} AnimationCurve;
+
 /* Functions */
 typedef int32_t (*FuncType)(const Arg *);
 
@@ -101,6 +147,7 @@ typedef struct {
 	bool isreleaseapply;
 	bool ispassapply;
 	bool isallowconflict;
+	bool isnorepeat;
 	int line_number;
 	int file_index;
 } KeyBinding;
@@ -112,7 +159,9 @@ typedef struct {
 	int32_t is_once_applied;
 	uint32_t tags;
 	int32_t isfloating;
+	int32_t stayfocused;
 	int32_t isfullscreen;
+	int32_t ismaximizescreen;
 	int32_t isfakefullscreen;
 	float scroller_proportion;
 	int32_t animation_type_open;
@@ -327,15 +376,23 @@ typedef struct {
 	uint32_t animation_duration_move;
 	uint32_t animation_duration_open;
 	uint32_t animation_duration_tag;
+	uint32_t animation_duration_overview;
 	uint32_t animation_duration_close;
 	uint32_t animation_duration_focus;
-	double animation_curve_move[4];
-	double animation_curve_open[4];
-	double animation_curve_tag[4];
-	double animation_curve_close[4];
-	double animation_curve_focus[4];
-	double animation_curve_opafadein[4];
-	double animation_curve_opafadeout[4];
+	uint32_t animation_duration_wsov_open;
+	uint32_t animation_duration_wsov_close;
+	uint32_t animation_duration_wsov_move;
+	AnimationCurve animation_curve_move;
+	AnimationCurve animation_curve_open;
+	AnimationCurve animation_curve_tag;
+	AnimationCurve animation_curve_overview;
+	AnimationCurve animation_curve_close;
+	AnimationCurve animation_curve_focus;
+	AnimationCurve animation_curve_opafadein;
+	AnimationCurve animation_curve_opafadeout;
+	AnimationCurve animation_curve_wsov_open;
+	AnimationCurve animation_curve_wsov_close;
+	AnimationCurve animation_curve_wsov_move;
 
 	int32_t scroller_structs;
 	float scroller_default_proportion;
@@ -362,7 +419,6 @@ typedef struct {
 	int32_t enable_floating_snap;
 	int32_t float_full_to_top;
 	int32_t drag_tile_to_tile;
-	int32_t drag_tile_small;
 	uint32_t swipe_min_threshold;
 	int32_t gesture_live;
 	uint32_t gesture_swipe_distance;
@@ -389,7 +445,6 @@ typedef struct {
 	int32_t dwindle_hsplit;
 	int32_t dwindle_preserve_split;
 	int32_t dwindle_smart_split;
-	int32_t dwindle_smart_resize;
 	int32_t dwindle_drop_simple_split;
 	int32_t dwindle_manual_split;
 	float dwindle_split_ratio;
@@ -401,6 +456,17 @@ typedef struct {
 
 	int32_t overviewgappi;
 	int32_t overviewgappo;
+	float workspace_overview_focused_dim_opacity;
+	float workspace_overview_unfocused_dim_opacity;
+	int32_t workspace_overview_border_width;
+	int32_t workspace_overview_gap;
+	int32_t workspace_overview_drag_threshold;
+	int32_t workspace_overview_occupied_keep_seen_tags;
+	float workspace_overview_scroll_ratio;
+	WorkspaceOverviewScrollDirection workspace_overview_scroll_direction;
+	float workspace_overview_drag_scroll_speed;
+	uint32_t workspace_overview_scroll_decel_start_interval;
+	float workspace_overview_scroll_decel_gain;
 	float overcircle_center_ratio;
 	char *jump_labels;
 	uint32_t cursor_hide_timeout;
@@ -412,6 +478,7 @@ typedef struct {
 	int32_t idleinhibit_when_fullscreen;
 	int32_t sloppyfocus;
 	int32_t warpcursor;
+	int32_t cursor_open_warp;
 	int32_t drag_corner;
 	int32_t drag_warp_cursor;
 	int32_t enable_border_resize;
@@ -638,6 +705,8 @@ int32_t parse_circle_direction(const char *str);
 
 int32_t parse_direction(const char *str);
 
+int32_t parse_gesture_direction(const char *str);
+
 int32_t parse_monitor_arg(const char *str);
 
 int32_t parse_force(const char *str);
@@ -678,7 +747,6 @@ bool check_gesture_binding_conflicts(Config *config);
 
 void free_circle_layout(Config *config);
 
-void free_baked_points(void);
 void free_config(void);
 
 void update_global_var(void);

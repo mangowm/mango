@@ -111,6 +111,13 @@ static void rect_apply(struct wlr_scene_rect *rect, const float color[4],
 static void rect_apply_border(struct wlr_scene_rect *rect, const float color[4],
 							  int32_t outer_radius, int32_t inner_radius,
 							  int32_t border, int32_t width, int32_t height) {
+	if (border == 0) {
+		wlr_scene_node_set_enabled(&rect->node, false);
+		return;
+	} else {
+		wlr_scene_node_set_enabled(&rect->node, true);
+	}
+
 	rect_apply(rect, color, outer_radius, 0, 0, width, height);
 
 #if TEXT_NODE_CORNER_RADIUS

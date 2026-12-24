@@ -1,8 +1,11 @@
 #include "mango/overview/overview.h"
 #include "mango/animation/client.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/draw/text-node.h"
+#include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/layout/layout.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
@@ -11,6 +14,25 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
+
+bool mango_overview_blocks_client_input_on(const Monitor *m) {
+	return m &&
+		   (m->overview_input_blocked || m->isoverview || m->is_ws_overview);
+}
+
+void mango_overview_input_barrier_begin(Monitor *m) {
+	if (!m)
+		return;
+
+	m->overview_input_blocked = true;
+	pointer_deactivate_constraints_for_monitor(m);
+	mango_seat_pointer_clear_focus(server.seat);
+}
+
+void mango_overview_input_barrier_end(Monitor *m) {
+	if (m)
+		m->overview_input_blocked = false;
+}
 
 /* Overview card surface node: each surface (including subsurfaces) maps to a
  * scene_surface node in the card tree; sx/sy are its coordinates relative to
@@ -104,8 +126,12 @@ void overview_layout_card(Client *c) {
 	int32_t bw = (int32_t)c->bw;
 	int32_t w = geo.width - 2 * bw;
 	int32_t h = geo.height - 2 * bw;
-	if (w <= 0 || h <= 0)
+	if (w <= 0 || h <= 0) {
+		if (c->overview_card_shield) {
+			wlr_scene_node_set_enabled(&c->overview_card_shield->node, false);
+		}
 		return;
+	}
 
 	wlr_scene_node_set_position(&c->ov_card_tree->node, bw, bw);
 
@@ -195,10 +221,24 @@ void overview_layout_card(Client *c) {
 		};
 		struct wlr_fbox src;
 		client_surface_get_source_box(es, &surface_box, &src);
-		wlr_scene_node_set_enabled(&entry->buffer->node, true);
-		wlr_scene_node_set_position(&entry->buffer->node, cx0, cy0);
-		wlr_scene_buffer_set_dest_size(entry->buffer, cw, ch);
-		wlr_scene_buffer_set_source_box(entry->buffer, &src);
+		if (!client_buffer_clamp_source_box(entry->buffer, &src)) {
+			wlr_scene_node_set_enabled(&entry->buffer->node, false);
+			continue;
+		}
+		mango_scene_buffer_set_geometry(entry->buffer, true, cx0, cy0, &src, cw,
+										ch, entry->buffer->filter_mode);
+	}
+
+	if (server.active_capture_count > 0 && c->shield_when_capture &&
+		c->overview_card_shield) {
+		wlr_scene_node_set_position(&c->overview_card_shield->node, 0, 0);
+		wlr_scene_rect_set_size(c->overview_card_shield, w, h);
+		wlr_scene_node_raise_to_top(&c->overview_card_shield->node);
+		wlr_scene_node_set_enabled(&c->overview_card_shield->node, true);
+	} else if (c->overview_card_shield &&
+			   c->overview_card_shield->node.enabled) {
+		wlr_scene_node_lower_to_bottom(&c->overview_card_shield->node);
+		wlr_scene_node_set_enabled(&c->overview_card_shield->node, false);
 	}
 
 	overview_update_jump_label(c);
@@ -252,6 +292,7 @@ void overview_destroy_card(Client *c) {
 
 	wlr_scene_node_destroy(&c->ov_card_tree->node);
 	c->ov_card_tree = NULL;
+	c->overview_card_shield = NULL;
 }
 // Applies rounded corners to all buffer nodes of the card.
 void overview_card_set_corner_radii(Client *c, struct fx_corner_radii corners) {
@@ -283,6 +324,13 @@ void overview_backup_surface(Client *c) {
 	// Walks the surface tree and creates a card node per surface.
 	wlr_surface_for_each_surface(client_surface(c), overview_card_surface_add,
 								 c);
+	c->overview_card_shield =
+		wlr_scene_rect_create(c->ov_card_tree, 0, 0, (float[4]){0, 0, 0, 0xff});
+	if (!c->overview_card_shield) {
+		overview_destroy_card(c);
+		return;
+	}
+	wlr_scene_node_set_enabled(&c->overview_card_shield->node, false);
 
 	// The card tree is created at the scene top; enabled jump labels are raised
 	// above the cards.

@@ -12,6 +12,10 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/util/box.h>
 
+struct TagTabState;
+struct TagRatioState;
+struct wsov_state;
+
 #define INSIDEMON(A)                                                           \
 	(A->geom.x >= A->mon->m.x && A->geom.y >= A->mon->m.y &&                   \
 	 A->geom.x + A->geom.width <= A->mon->m.x + A->mon->m.width &&             \
@@ -33,8 +37,9 @@ struct Monitor {
 	struct wl_listener frame;
 	struct wl_listener destroy;
 	struct wl_listener request_state;
-	uint64_t frame_serial;		/* Incremented for every output frame. */
-	uint64_t last_resize_frame; /* Last frame that applied a resize. */
+	uint64_t frame_serial;		   /* Incremented for every output frame. */
+	uint64_t last_resize_frame;	   /* Last frame that applied a resize. */
+	bool resize_ignore_skip_frame; /* Present the frame after a tile resize. */
 	struct wl_listener destroy_lock_surface;
 	struct wl_listener commit_lock_surface;
 	struct wlr_session_lock_surface_v1 *lock_surface;
@@ -62,6 +67,10 @@ struct Monitor {
 	uint32_t ovbk_prev_tagset;
 	Client *sel, *prevsel;
 	int32_t isoverview;
+	bool is_ws_overview;
+	bool overview_input_blocked;
+	struct wsov_state *workspace_overview;
+	WorkspaceOverviewScope workspace_overview_scope;
 	int32_t is_jump_mode;
 	int32_t is_in_hotarea;
 	int32_t ov_normal_mode; /* Uses the normal grid layout when entering via the
@@ -113,6 +122,8 @@ struct Pertag {
 	const Layout *config_ltidxs[PERTAG_SLOTS];
 	const Layout *ltidxs[PERTAG_SLOTS];
 	struct TagScrollerState *scroller_state[PERTAG_SLOTS];
+	struct TagTabState *tab_state[PERTAG_SLOTS];
+	struct TagRatioState *tag_ratio_state[PERTAG_SLOTS];
 };
 
 bool is_special_active(const Monitor *m);

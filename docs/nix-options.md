@@ -256,7 +256,7 @@ strings concatenated with “\\n”
 
 Mango configuration written in Nix\. Entries with the same key
 should be written as lists\. Variables and colors names should be
-quoted\. See [https://mangowm\.github\.io/docs](https://mangowm\.github\.io/docs) for more examples\.
+quoted\. See [https://mangowm\.github\.io/docs/wm](https://mangowm\.github\.io/docs/wm) for more examples\.
 
 **Note:** This option uses a structured format that is converted to Mango’s
 configuration syntax\. Nested attributes are flattened with underscore separators\.
@@ -429,6 +429,7 @@ list of string
   "WAYLAND_DISPLAY"
   "XDG_CURRENT_DESKTOP"
   "XDG_SESSION_TYPE"
+  "XDG_SESSION_ID"
   "NIXOS_OZONE_WL"
   "XCURSOR_THEME"
   "XCURSOR_SIZE"

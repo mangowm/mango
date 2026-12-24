@@ -83,6 +83,9 @@ void parse_bind_flags(const char *str, KeyBinding *kb) {
 		case 'c':
 			kb->isallowconflict = true;
 			break;
+		case 'n':
+			kb->isnorepeat = true;
+			break;
 		default:
 			mango_error(false, WLR_ERROR,
 						"Unknown bind flag: \033[1m\033[31m%c\033[0m\n",
@@ -511,6 +514,13 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	if (strcmp(func_name, "focusstack") == 0) {
 		func = focus_stack;
 		(*arg).i = parse_circle_direction(arg_value);
+		if (strcasecmp(arg_value, "stack_next") == 0) {
+			(*arg).i = NEXT;
+			(*arg).i2 = 1; // Skip master windows.
+		} else if (strcasecmp(arg_value, "stack_prev") == 0) {
+			(*arg).i = PREV;
+			(*arg).i2 = 1;
+		}
 	} else if (strcmp(func_name, "overcircle") == 0) {
 		func = over_circle;
 		(*arg).i = parse_overcircle_direction(arg_value);
@@ -570,8 +580,37 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		func = enter_overview;
 	} else if (strcmp(func_name, "leaveoverview") == 0) {
 		func = leave_overview;
+	} else if (strcmp(func_name, "toggleworkspaceoverview") == 0) {
+		func = toggle_workspace_overview;
+		(*arg).i2 = WORKSPACE_OVERVIEW_GRID;
+		if (strcmp(arg_value, "scroll_occupied") == 0) {
+			(*arg).i = OCCUPIED_WORKSPACE;
+			(*arg).i2 = WORKSPACE_OVERVIEW_SCROLL;
+		} else if (strcmp(arg_value, "scroll_all") == 0) {
+			(*arg).i = ALL_WORKSPACE;
+			(*arg).i2 = WORKSPACE_OVERVIEW_SCROLL;
+		} else {
+			(*arg).i = (strcmp(arg_value, "occupied") == 0) ? OCCUPIED_WORKSPACE
+															: ALL_WORKSPACE;
+		}
+	} else if (strcmp(func_name, "enterworkspaceoverview") == 0) {
+		func = enter_workspace_overview;
+		(*arg).i2 = WORKSPACE_OVERVIEW_GRID;
+		if (strcmp(arg_value, "scroll_occupied") == 0) {
+			(*arg).i = OCCUPIED_WORKSPACE;
+			(*arg).i2 = WORKSPACE_OVERVIEW_SCROLL;
+		} else if (strcmp(arg_value, "scroll_all") == 0) {
+			(*arg).i = ALL_WORKSPACE;
+			(*arg).i2 = WORKSPACE_OVERVIEW_SCROLL;
+		} else {
+			(*arg).i = (strcmp(arg_value, "occupied") == 0) ? OCCUPIED_WORKSPACE
+															: ALL_WORKSPACE;
+		}
+	} else if (strcmp(func_name, "leaveworkspaceoverview") == 0) {
+		func = leave_workspace_overview;
 	} else if (strcmp(func_name, "togglejump") == 0) {
 		func = toggle_jump;
+		(*arg).i = atoi(arg_value) == 1;
 	} else if (strcmp(func_name, "set_proportion") == 0) {
 		func = set_proportion;
 		(*arg).f = atof(arg_value);

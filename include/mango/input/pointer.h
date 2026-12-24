@@ -11,8 +11,15 @@
 /* Resize corners. */
 enum { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT };
 
-/* Trackpad swipe directions. */
-enum { SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT };
+/* Trackpad gesture directions. */
+enum {
+	SWIPE_UP,
+	SWIPE_DOWN,
+	SWIPE_LEFT,
+	SWIPE_RIGHT,
+	PINCH_INWARD = 6,
+	PINCH_OUTWARD,
+};
 
 /* Cursor states. */
 enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
@@ -36,8 +43,6 @@ struct LastCursor {
 void toggle_hotarea(int32_t x_root, int32_t y_root);
 void // Mouse scroll wheel event
 handle_cursor_axis(struct wl_listener *listener, void *data);
-Client *find_closest_tiled_client(Client *c);
-void pointer_place_drag_tile(Client *c);
 void // Mouse button event
 handle_cursor_button(struct wl_listener *listener, void *data);
 bool pointer_process_button_press(struct wlr_pointer_button_event *event);
@@ -53,8 +58,10 @@ void pointer_create(struct wlr_pointer *pointer);
 void handle_new_pointer_constraint(struct wl_listener *listener, void *data);
 void handle_pointer_constraint_commit(struct wl_listener *listener, void *data);
 void pointer_constrain_cursor(struct wlr_pointer_constraint_v1 *constraint);
+void pointer_deactivate_constraints_for_monitor(Monitor *m);
 void pointer_check_confine_client(void);
 void pointer_client_destroyed(Client *c);
+void pointer_client_replaced(Client *old, Client *new);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
 void pointer_warp_to_constraint_hint(void);
 void handle_drag_icon_destroy(struct wl_listener *listener, void *data);

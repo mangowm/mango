@@ -1,15 +1,19 @@
 #include "mango/animation/client.h"
 #include "mango/animation/common.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/draw/title-message-bar.h"
+#include "mango/input/seat.h"
 #include "mango/layout/dwindle.h"
 #include "mango/layout/layout.h"
 #include "mango/manage/client.h"
+#include "mango/manage/drag_drop.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
 #include "mango/overview/overview.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <math.h>
 #include <scenefx/types/wlr_scene.h>
 #include <stdint.h>
@@ -18,10 +22,156 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/addon.h>
 #include <wlr/util/edges.h>
+#include <wlr/util/transform.h>
 #ifdef XWAYLAND
 #include <wlr/xwayland.h>
 #endif
+
+struct wayland_scale_data {
+	Client *client;
+	struct wlr_box view;
+	struct wlr_box clip;
+	double scale_x;
+	double scale_y;
+	float output_scale;
+	int32_t surface_x;
+	int32_t surface_y;
+};
+
+struct wayland_scale_surface {
+	Client *client;
+	struct wlr_surface *surface;
+	struct wlr_scene_buffer *buffer;
+	struct wlr_fbox input_surface_box;
+	int32_t input_width;
+	int32_t input_height;
+	bool input_scaled;
+	struct wl_list link;
+	struct wl_listener commit;
+	struct wl_listener new_subsurface;
+	struct wl_listener buffer_destroy;
+	struct wlr_addon surface_addon;
+	wlr_scene_buffer_point_accepts_input_func_t original_point_accepts_input;
+};
+
+struct source_box_validation_data {
+	const struct wlr_box *clip;
+	bool valid;
+};
+
+static void client_update_wayland_clip(Client *c, const struct wlr_box *clip);
+static const struct wlr_addon_interface wayland_scale_surface_addon_impl;
+static struct wayland_scale_surface *
+wayland_scale_surface_add(Client *c, struct wlr_surface *surface);
+
+static void handle_wayland_scale_buffer_destroy(struct wl_listener *listener,
+												void *data) {
+	struct wayland_scale_surface *state =
+		wl_container_of(listener, state, buffer_destroy);
+
+	wl_list_remove(&state->buffer_destroy.link);
+	wl_list_init(&state->buffer_destroy.link);
+	state->buffer = NULL;
+	state->input_scaled = false;
+}
+
+static struct wayland_scale_surface *
+wayland_scale_surface_find(Client *c, struct wlr_surface *surface) {
+	if (!c || !surface)
+		return NULL;
+	struct wlr_addon *addon =
+		wlr_addon_find(&surface->addons, c, &wayland_scale_surface_addon_impl);
+	if (!addon)
+		return NULL;
+	struct wayland_scale_surface *state;
+	state = wl_container_of(addon, state, surface_addon);
+	return state;
+}
+
+static bool
+wayland_scene_buffer_point_accepts_input(struct wlr_scene_buffer *buffer,
+										 double *sx, double *sy) {
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (!scene_surface)
+		return false;
+
+	double tx = *sx;
+	double ty = *sy;
+	MangoSceneNode *node = mango_scene_node_find(&buffer->node);
+	Client *c = node && node->type == XDGShell ? node->owner : NULL;
+	if (c && c->wayland_scale_active) {
+		struct wayland_scale_surface *state =
+			wayland_scale_surface_find(c, scene_surface->surface);
+		if (state && state->buffer == buffer && state->input_scaled &&
+			state->input_width > 0 && state->input_height > 0) {
+			tx = state->input_surface_box.x +
+				 tx * state->input_surface_box.width / state->input_width;
+			ty = state->input_surface_box.y +
+				 ty * state->input_surface_box.height / state->input_height;
+			*sx = tx;
+			*sy = ty;
+			return wlr_surface_point_accepts_input(scene_surface->surface, tx,
+												   ty);
+		}
+	}
+	tx += scene_surface->WLR_PRIVATE.clip.x;
+	ty += scene_surface->WLR_PRIVATE.clip.y;
+
+	*sx = tx;
+	*sy = ty;
+	return wlr_surface_point_accepts_input(scene_surface->surface, tx, ty);
+}
+
+static int32_t wayland_scaled_edge(double offset, double scale) {
+	return (int32_t)round(offset * scale);
+}
+
+static double wayland_source_overhang(const struct wlr_fbox *src,
+									  const struct wlr_buffer *buffer) {
+	if (!src || !buffer)
+		return 0.0;
+
+	double max_x = -src->x;
+	double max_y = -src->y;
+	max_x = fmax(max_x, src->x + src->width - buffer->width);
+	max_y = fmax(max_y, src->y + src->height - buffer->height);
+	return fmax(max_x, max_y);
+}
+
+static int32_t wayland_device_length(int32_t length, int32_t offset,
+									 float scale) {
+	return (int32_t)roundf((float)(offset + length) * scale) -
+		   (int32_t)roundf((float)offset * scale);
+}
+
+static bool wayland_buffer_is_device_aligned(
+	const struct wlr_scene_buffer *buffer, struct wayland_scale_data *scale,
+	const struct wlr_box *visible, const struct wlr_box *scaled) {
+	if (!buffer || !buffer->buffer || !scale || !visible || !scale->client ||
+		!scaled || !scale->client->mon || visible->width <= 0 ||
+		visible->height <= 0 || !wlr_box_equal(visible, scaled) ||
+		scale->output_scale <= 0.f) {
+		return false;
+	}
+
+	int32_t offset_x = scale->surface_x + visible->x - scale->client->mon->m.x;
+	int32_t offset_y = scale->surface_y + visible->y - scale->client->mon->m.y;
+	int32_t device_w =
+		wayland_device_length(visible->width, offset_x, scale->output_scale);
+	int32_t device_h =
+		wayland_device_length(visible->height, offset_y, scale->output_scale);
+	bool swapped = buffer->transform == WL_OUTPUT_TRANSFORM_90 ||
+				   buffer->transform == WL_OUTPUT_TRANSFORM_270 ||
+				   buffer->transform == WL_OUTPUT_TRANSFORM_FLIPPED_90 ||
+				   buffer->transform == WL_OUTPUT_TRANSFORM_FLIPPED_270;
+	int32_t expected_w = swapped ? device_h : device_w;
+	int32_t expected_h = swapped ? device_w : device_h;
+	return abs(expected_w - buffer->buffer->width) <= 2 &&
+		   abs(expected_h - buffer->buffer->height) <= 2;
+}
 
 static int32_t client_open_animation_type(const Client *c) {
 	return c->animation_type_open != ANIM_TYPE_UNSET
@@ -33,6 +183,40 @@ static int32_t client_close_animation_type(const Client *c) {
 	return c->animation_type_close != ANIM_TYPE_UNSET
 			   ? c->animation_type_close
 			   : config.animation_type_close;
+}
+
+static struct wlr_box slide_offset(int32_t edge, const struct wlr_box *box,
+								   const struct wlr_box *area) {
+	if (edge == UNDIR) {
+		const int32_t edges[4] = {DOWN, RIGHT, UP, LEFT};
+		const int32_t distances[4] = {
+			area->y + area->height - box->y,
+			area->x + area->width - box->x,
+			box->y + box->height - area->y,
+			box->x + box->width - area->x,
+		};
+		int32_t closest = distances[0];
+		edge = edges[0];
+		for (int i = 1; i < 4; i++) {
+			if (distances[i] < closest) {
+				closest = distances[i];
+				edge = edges[i];
+			}
+		}
+	}
+
+	switch (edge) {
+	case UP:
+		return (struct wlr_box){.y = area->y - (box->y + box->height)};
+	case DOWN:
+		return (struct wlr_box){.y = area->y + area->height - box->y};
+	case LEFT:
+		return (struct wlr_box){.x = area->x - (box->x + box->width)};
+	case RIGHT:
+		return (struct wlr_box){.x = area->x + area->width - box->x};
+	default:
+		return (struct wlr_box){0};
+	}
 }
 
 static bool client_no_radius_active(const Client *c) {
@@ -130,7 +314,12 @@ bool is_horizontal_right_stack_layout(Monitor *m) {
 int32_t is_special_animation_rule(Client *c) {
 	if (is_scroller_layout(c->mon) && !c->isfloating) {
 		return DOWN;
-	} else if (c->mon->visible_tiling_clients == 1 && !c->isfloating) {
+		/* A newly mapped client is not counted until monitor state is
+		 * refreshed. When no other tiled client is visible, zero still means
+		 * this opening client will be the sole tiled window. Requiring exactly
+		 * one selects the generic direction and causes the first frame to start
+		 * from the side. */
+	} else if (c->mon->visible_tiling_clients <= 1 && !c->isfloating) {
 		return DOWN;
 	} else if (c->mon->visible_tiling_clients == 2 && !c->isfloating &&
 			   !config.new_is_master && is_horizontal_stack_layout(c->mon)) {
@@ -167,11 +356,6 @@ void set_overview_enter_animation(Client *c) {
 }
 
 void set_client_open_animation(Client *c, struct wlr_box geo) {
-	int32_t slide_direction;
-	int32_t horizontal, horizontal_value;
-	int32_t vertical, vertical_value;
-	int32_t special_direction;
-	int32_t center_x, center_y;
 	int32_t type = client_open_animation_type(c);
 
 	if (type == ANIM_TYPE_NONE || c->animation.duration == 0) {
@@ -191,72 +375,44 @@ void set_client_open_animation(Client *c, struct wlr_box geo) {
 			geo.y + (geo.height - c->animainit_geom.height) / 2;
 		return;
 	} else {
-		special_direction = is_special_animation_rule(c);
-		center_x = c->geom.x + c->geom.width / 2;
-		center_y = c->geom.y + c->geom.height / 2;
-		if (special_direction == UNDIR) {
-			horizontal = c->mon->w.x + c->mon->w.width - center_x <
-								 center_x - c->mon->w.x
-							 ? RIGHT
-							 : LEFT;
-			horizontal_value = horizontal == LEFT
-								   ? center_x - c->mon->w.x
-								   : c->mon->w.x + c->mon->w.width - center_x;
-			vertical = c->mon->w.y + c->mon->w.height - center_y <
-							   center_y - c->mon->w.y
-						   ? DOWN
-						   : UP;
-			vertical_value = vertical == UP
-								 ? center_y - c->mon->w.y
-								 : c->mon->w.y + c->mon->w.height - center_y;
-			slide_direction =
-				horizontal_value < vertical_value ? horizontal : vertical;
-		} else {
-			slide_direction = special_direction;
-		}
-		c->animainit_geom.width = c->geom.width;
-		c->animainit_geom.height = c->geom.height;
-		switch (slide_direction) {
-		case UP:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y = c->mon->m.y - c->geom.height;
-			break;
-		case DOWN:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y =
-				c->geom.y + c->mon->m.height - (c->geom.y - c->mon->m.y);
-			break;
-		case LEFT:
-			c->animainit_geom.x = c->mon->m.x - c->geom.width;
-			c->animainit_geom.y = c->geom.y;
-			break;
-		case RIGHT:
-			c->animainit_geom.x =
-				c->geom.x + c->mon->m.width - (c->geom.x - c->mon->m.x);
-			c->animainit_geom.y = c->geom.y;
-			break;
-		default:
-			c->animainit_geom.x = c->geom.x;
-			c->animainit_geom.y = 0 - c->geom.height;
-		}
+		const struct wlr_box offset =
+			slide_offset(is_special_animation_rule(c), &c->geom, &c->mon->m);
+		c->animainit_geom = c->geom;
+		c->animainit_geom.x += offset.x;
+		c->animainit_geom.y += offset.y;
 	}
+}
+
+bool client_source_box_clamp(struct wlr_fbox *src, double max_width,
+							 double max_height) {
+	if (!src || max_width <= 0.0 || max_height <= 0.0) {
+		return false;
+	}
+
+	/*
+	 * Transform math can leave tiny negative coordinates after converting a
+	 * clip back to buffer space. scenefx asserts that source boxes are
+	 * non-negative, so normalize floating-point noise and keep the box inside
+	 * the buffer before handing it to the scene.
+	 */
+	src->x = fmax(0.0, fmin(src->x, max_width));
+	src->y = fmax(0.0, fmin(src->y, max_height));
+	src->width = fmax(0.0, fmin(src->width, max_width - src->x));
+	src->height = fmax(0.0, fmin(src->height, max_height - src->y));
+	return !wlr_fbox_empty(src);
+}
+
+bool client_buffer_clamp_source_box(struct wlr_scene_buffer *buffer,
+									struct wlr_fbox *src) {
+	if (!buffer || !buffer->buffer)
+		return false;
+	return client_source_box_clamp(src, buffer->buffer->width,
+								   buffer->buffer->height);
 }
 
 void scene_buffer_apply_effect(struct wlr_scene_buffer *buffer, int32_t sx,
 							   int32_t sy, void *data) {
-	BufferData *buffer_data = (BufferData *)data;
-
-	if (buffer_data->should_scale && buffer_data->height_scale < 1 &&
-		buffer_data->width_scale < 1)
-		buffer_data->should_scale = false;
-
-	if (buffer_data->should_scale && buffer_data->height_scale == 1 &&
-		buffer_data->width_scale < 1)
-		buffer_data->should_scale = false;
-
-	if (buffer_data->should_scale && buffer_data->height_scale < 1 &&
-		buffer_data->width_scale == 1)
-		buffer_data->should_scale = false;
+	BufferData *buffer_data = data;
 
 	struct wlr_scene_surface *scene_surface =
 		wlr_scene_surface_try_from_buffer(buffer);
@@ -264,42 +420,6 @@ void scene_buffer_apply_effect(struct wlr_scene_buffer *buffer, int32_t sx,
 		return;
 
 	struct wlr_surface *surface = scene_surface->surface;
-
-	if (buffer_data->should_scale
-#ifdef XWAYLAND
-		&& !wlr_xwayland_surface_try_from_wlr_surface(surface)
-#endif
-	) {
-		int32_t surface_width = surface->current.width;
-		int32_t surface_height = surface->current.height;
-
-		surface_width = buffer_data->width_scale < 1
-							? surface_width
-							: buffer_data->width_scale * surface_width;
-		surface_height = buffer_data->height_scale < 1
-							 ? surface_height
-							 : buffer_data->height_scale * surface_height;
-
-		if (surface_width > buffer_data->width &&
-			wlr_subsurface_try_from_wlr_surface(surface) == NULL)
-			surface_width = buffer_data->width;
-
-		if (surface_height > buffer_data->height &&
-			wlr_subsurface_try_from_wlr_surface(surface) == NULL)
-			surface_height = buffer_data->height;
-
-		if (surface_width > buffer_data->width &&
-			wlr_subsurface_try_from_wlr_surface(surface) != NULL)
-			return;
-
-		if (surface_height > buffer_data->height &&
-			wlr_subsurface_try_from_wlr_surface(surface) != NULL)
-			return;
-
-		if (surface_height > 0 && surface_width > 0)
-			wlr_scene_buffer_set_dest_size(buffer, surface_width,
-										   surface_height);
-	}
 
 	if (wlr_xdg_popup_try_from_wlr_surface(surface) != NULL)
 		return;
@@ -310,13 +430,6 @@ void scene_buffer_apply_effect(struct wlr_scene_buffer *buffer, int32_t sx,
 void buffer_set_effect(Client *c, BufferData data) {
 	if (!c || c->iskilling)
 		return;
-
-	if (c->animation.tagouting || c->animation.tagouted ||
-		c->animation.tagining)
-		data.should_scale = false;
-
-	if (c == server.grab_client)
-		data.should_scale = false;
 
 	if (client_no_radius_active(c))
 		data.corner_location = corner_radii_none();
@@ -459,6 +572,14 @@ void client_draw_group_bar(Client *c, struct ivec2 offsets) {
 	int32_t left_over = offsets.x;		  // left
 	int32_t right_over = offsets.width;	  // right
 
+	bool in_drag_card = c->drag_card_tree &&
+						c->group_bar->scene->node.parent == c->drag_card_tree;
+	if (in_drag_card) {
+		tab_x = 0;
+		tab_y = -(int32_t)config.group_bar_height;
+		top_over = bottom_over = left_over = right_over = 0;
+	}
+
 	if (top_over > 0) {
 		tab_y = c->mon->m.y;
 		th = config.group_bar_height - top_over;
@@ -499,6 +620,8 @@ void client_draw_group_bar(Client *c, struct ivec2 offsets) {
 	}
 }
 void client_draw_shield(Client *c, struct ivec2 clip_box) {
+	if (!c || !c->shield)
+		return;
 
 	int32_t shield_x = 0;
 	int32_t shield_y = 0;
@@ -807,9 +930,138 @@ struct ivec2 clip_to_hide(Client *c, struct wlr_box *clip_box,
 
 	return offset;
 }
+int32_t client_drop_zone(const Layout *layout, bool ismaster,
+						 int32_t visible_tiling_clients, double rel_x,
+						 double rel_y, int32_t width, int32_t height,
+						 struct wlr_box *zone) {
+	struct wlr_box drop_box = {.width = MANGO_MAX(1, width),
+							   .height = MANGO_MAX(1, height)};
+	int32_t drop_direction = UNDIR;
+	if (!layout) {
+		if (zone)
+			*zone = drop_box;
+		return drop_direction;
+	}
+
+	bool dwindle_familiar =
+		layout->id == DWINDLE && config.dwindle_drop_simple_split;
+
+	if (dwindle_familiar) {
+		bool split_h = width >= height;
+		float ratio = config.dwindle_split_ratio;
+		if (split_h) {
+			if (rel_x < width * 0.5) {
+				drop_direction = LEFT;
+				drop_box.width = MANGO_MAX(1, (int32_t)(width * ratio));
+			} else {
+				drop_direction = RIGHT;
+				drop_box.x = (int32_t)(width * ratio);
+				drop_box.width = MANGO_MAX(1, width - (int32_t)(width * ratio));
+			}
+		} else {
+			if (rel_y < height * 0.5) {
+				drop_direction = UP;
+				drop_box.height = MANGO_MAX(1, (int32_t)(height * ratio));
+			} else {
+				drop_direction = DOWN;
+				drop_box.y = (int32_t)(height * ratio);
+				drop_box.height =
+					MANGO_MAX(1, height - (int32_t)(height * ratio));
+			}
+		}
+	} else if (layout->id == TILE || layout->id == DECK ||
+			   layout->id == CENTER_TILE || layout->id == RIGHT_TILE) {
+		if (ismaster) {
+			if (visible_tiling_clients == 1) {
+				if (rel_x < width * 0.5) {
+					drop_direction = LEFT;
+					drop_box.width = width / 2;
+				} else {
+					drop_direction = RIGHT;
+					drop_box.x = width / 2;
+					drop_box.width = width / 2;
+				}
+				drop_box.width = MANGO_MAX(1, drop_box.width);
+			}
+		} else {
+			if (rel_y < height * 0.5) {
+				drop_direction = UP;
+				drop_box.height = height / 2;
+			} else {
+				drop_direction = DOWN;
+				drop_box.y = height / 2;
+				drop_box.height = height / 2;
+			}
+			drop_box.height = MANGO_MAX(1, drop_box.height);
+		}
+	} else if (layout->id == VERTICAL_TILE || layout->id == VERTICAL_DECK) {
+		if (ismaster) {
+			if (visible_tiling_clients == 1) {
+				if (rel_y < height * 0.5) {
+					drop_direction = UP;
+					drop_box.height = height / 2;
+				} else {
+					drop_direction = DOWN;
+					drop_box.y = height / 2;
+					drop_box.height = height / 2;
+				}
+				drop_box.height = MANGO_MAX(1, drop_box.height);
+			}
+		} else {
+			if (rel_x < width * 0.5) {
+				drop_direction = LEFT;
+				drop_box.width = width / 2;
+			} else {
+				drop_direction = RIGHT;
+				drop_box.x = width / 2;
+				drop_box.width = width / 2;
+			}
+			drop_box.width = MANGO_MAX(1, drop_box.width);
+		}
+	} else {
+		double dist_left = rel_x;
+		double dist_right = width - rel_x;
+		double dist_top = rel_y;
+		double dist_bottom = height - rel_y;
+
+		if (dist_left <= dist_right && dist_left <= dist_top &&
+			dist_left <= dist_bottom) {
+			drop_direction = LEFT;
+			drop_box.width = MANGO_MAX(1, width / 2);
+		} else if (dist_right <= dist_top && dist_right <= dist_bottom) {
+			drop_direction = RIGHT;
+			drop_box.x = width / 2;
+			drop_box.width = MANGO_MAX(1, width / 2);
+		} else if (dist_top <= dist_bottom) {
+			drop_direction = UP;
+			drop_box.height = MANGO_MAX(1, height / 2);
+		} else {
+			drop_direction = DOWN;
+			drop_box.y = height / 2;
+			drop_box.height = MANGO_MAX(1, height / 2);
+		}
+	}
+
+	if (zone)
+		*zone = drop_box;
+	return drop_direction;
+}
+
+void client_set_drop_area_color(Client *c) {
+	if (!c || !c->droparea)
+		return;
+
+	float premultiplied[4] = {
+		config.dropcolor[0] * config.dropcolor[3],
+		config.dropcolor[1] * config.dropcolor[3],
+		config.dropcolor[2] * config.dropcolor[3],
+		config.dropcolor[3],
+	};
+	wlr_scene_rect_set_color(c->droparea, premultiplied);
+}
+
 void client_set_drop_area(Client *c) {
 	bool first_draw = false;
-	int32_t drop_direction = UNDIR;
 
 	if (!c || !c->mon)
 		return;
@@ -845,158 +1097,24 @@ void client_set_drop_area(Client *c) {
 		return;
 	}
 
+	/* Fullscreen and maximized windows accept a drop as one whole target,
+	 * matching workspace overview's drop behavior. */
+	if (c->isfullscreen || c->ismaximizescreen) {
+		c->drop_direction = UNDIR;
+		wlr_scene_node_set_position(&c->droparea->node, bw, bw);
+		wlr_scene_rect_set_size(c->droparea, client_width, client_height);
+		return;
+	}
+
 	double rel_x = server.cursor->x - c->geom.x - bw;
 	double rel_y = server.cursor->y - c->geom.y - bw;
-
-	struct wlr_box drop_box;
 	const Layout *cur_layout = c->mon->pertag->ltidxs[get_client_tag_idx(c)];
-	bool dwindle_familiar =
-		cur_layout->id == DWINDLE && config.dwindle_drop_simple_split;
-
-	if (dwindle_familiar) {
-		bool split_h = c->geom.width >= c->geom.height;
-		float ratio = config.dwindle_split_ratio;
-		if (split_h) {
-			if (rel_x < client_width * 0.5) {
-				drop_direction = LEFT;
-				drop_box.x = bw;
-				drop_box.y = bw;
-				drop_box.width = (int32_t)(client_width * ratio);
-				drop_box.height = client_height;
-			} else {
-				drop_direction = RIGHT;
-				drop_box.x = bw + (int32_t)(client_width * ratio);
-				drop_box.y = bw;
-				drop_box.width = client_width - (int32_t)(client_width * ratio);
-				drop_box.height = client_height;
-			}
-		} else {
-			if (rel_y < client_height * 0.5) {
-				drop_direction = UP;
-				drop_box.x = bw;
-				drop_box.y = bw;
-				drop_box.width = client_width;
-				drop_box.height = (int32_t)(client_height * ratio);
-			} else {
-				drop_direction = DOWN;
-				drop_box.x = bw;
-				drop_box.y = bw + (int32_t)(client_height * ratio);
-				drop_box.width = client_width;
-				drop_box.height =
-					client_height - (int32_t)(client_height * ratio);
-			}
-		}
-	} else if (cur_layout->id == TILE || cur_layout->id == DECK ||
-			   cur_layout->id == CENTER_TILE || cur_layout->id == RIGHT_TILE) {
-		if (c->ismaster) {
-			if (c->mon->visible_tiling_clients == 1) {
-				if (rel_x < client_width * 0.5) {
-					drop_direction = LEFT;
-					drop_box.x = bw;
-					drop_box.y = bw;
-					drop_box.width = client_width / 2;
-					drop_box.height = client_height;
-				} else {
-					drop_direction = RIGHT;
-					drop_box.x = bw + client_width / 2;
-					drop_box.y = bw;
-					drop_box.width = client_width / 2;
-					drop_box.height = client_height;
-				}
-			} else {
-				drop_box.x = bw;
-				drop_box.y = bw;
-				drop_box.width = client_width;
-				drop_box.height = client_height;
-				drop_direction = UNDIR;
-			}
-		} else {
-			if (rel_y < client_height * 0.5) {
-				drop_direction = UP;
-				drop_box.x = bw;
-				drop_box.y = bw;
-				drop_box.width = client_width;
-				drop_box.height = client_height / 2;
-			} else {
-				drop_direction = DOWN;
-				drop_box.x = bw;
-				drop_box.y = bw + client_height / 2;
-				drop_box.width = client_width;
-				drop_box.height = client_height / 2;
-			}
-		}
-	} else if (cur_layout->id == VERTICAL_TILE ||
-			   cur_layout->id == VERTICAL_DECK) {
-		if (c->ismaster) {
-			if (c->mon->visible_tiling_clients == 1) {
-				if (rel_y < client_height * 0.5) {
-					drop_direction = UP;
-					drop_box.x = bw;
-					drop_box.y = bw;
-					drop_box.width = client_width;
-					drop_box.height = client_height / 2;
-				} else {
-					drop_direction = DOWN;
-					drop_box.x = bw;
-					drop_box.y = bw + client_height / 2;
-					drop_box.width = client_width;
-					drop_box.height = client_height / 2;
-				}
-			} else {
-				drop_box.x = bw;
-				drop_box.y = bw;
-				drop_box.width = client_width;
-				drop_box.height = client_height;
-				drop_direction = UNDIR;
-			}
-		} else {
-			if (rel_x < client_width * 0.5) {
-				drop_direction = LEFT;
-				drop_box.x = bw;
-				drop_box.y = bw;
-				drop_box.width = client_width / 2;
-				drop_box.height = client_height;
-			} else {
-				drop_direction = RIGHT;
-				drop_box.x = bw + client_width / 2;
-				drop_box.y = bw;
-				drop_box.width = client_width / 2;
-				drop_box.height = client_height;
-			}
-		}
-	} else {
-		double dist_left = rel_x;
-		double dist_right = client_width - rel_x;
-		double dist_top = rel_y;
-		double dist_bottom = client_height - rel_y;
-
-		if (dist_left <= dist_right && dist_left <= dist_top &&
-			dist_left <= dist_bottom) {
-			drop_direction = LEFT;
-			drop_box.x = bw;
-			drop_box.y = bw;
-			drop_box.width = client_width / 2;
-			drop_box.height = client_height;
-		} else if (dist_right <= dist_top && dist_right <= dist_bottom) {
-			drop_direction = RIGHT;
-			drop_box.x = bw + client_width / 2;
-			drop_box.y = bw;
-			drop_box.width = client_width / 2;
-			drop_box.height = client_height;
-		} else if (dist_top <= dist_bottom) {
-			drop_direction = UP;
-			drop_box.x = bw;
-			drop_box.y = bw;
-			drop_box.width = client_width;
-			drop_box.height = client_height / 2;
-		} else {
-			drop_direction = DOWN;
-			drop_box.x = bw;
-			drop_box.y = bw + client_height / 2;
-			drop_box.width = client_width;
-			drop_box.height = client_height / 2;
-		}
-	}
+	struct wlr_box drop_box;
+	int32_t drop_direction = client_drop_zone(
+		cur_layout, c->ismaster, c->mon->visible_tiling_clients, rel_x, rel_y,
+		client_width, client_height, &drop_box);
+	drop_box.x += bw;
+	drop_box.y += bw;
 
 	if (!first_draw && c->drop_direction == drop_direction)
 		return;
@@ -1005,9 +1123,460 @@ void client_set_drop_area(Client *c) {
 	wlr_scene_node_set_position(&c->droparea->node, drop_box.x, drop_box.y);
 	wlr_scene_rect_set_size(c->droparea, drop_box.width, drop_box.height);
 }
-void client_set_clip(Client *c, float factor) {
+
+static void wayland_buffer_apply_scale(struct wlr_scene_buffer *buffer,
+									   int32_t parent_x, int32_t parent_y,
+									   struct wayland_scale_data *scale) {
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (!scene_surface)
+		return;
+
+	struct wlr_surface *surface = scene_surface->surface;
+	struct wayland_scale_surface *state =
+		wayland_scale_surface_find(scale->client, surface);
+	if (!state)
+		return;
+	if (state->buffer != buffer) {
+		if (state->buffer) {
+			wl_list_remove(&state->buffer_destroy.link);
+			wl_list_init(&state->buffer_destroy.link);
+		}
+		state->buffer = buffer;
+		wl_signal_add(&buffer->node.events.destroy, &state->buffer_destroy);
+		state->original_point_accepts_input = buffer->point_accepts_input;
+	}
+	state->input_scaled = false;
+	int32_t surface_w = surface->current.width;
+	int32_t surface_h = surface->current.height;
+	if (!buffer->buffer || surface_w <= 0 || surface_h <= 0) {
+		wlr_scene_node_set_enabled(&buffer->node, false);
+		return;
+	}
+
+	int32_t scaled_x = wayland_scaled_edge(parent_x, scale->scale_x);
+	int32_t scaled_y = wayland_scaled_edge(parent_y, scale->scale_y);
+	struct wlr_box scaled = {
+		.x = scaled_x,
+		.y = scaled_y,
+		.width =
+			wayland_scaled_edge((double)parent_x + surface_w, scale->scale_x) -
+			scaled_x,
+		.height =
+			wayland_scaled_edge((double)parent_y + surface_h, scale->scale_y) -
+			scaled_y,
+	};
+	if (scaled.width <= 0)
+		scaled.width = 1;
+	if (scaled.height <= 0)
+		scaled.height = 1;
+
+	struct wlr_box visible;
+	if (!wlr_box_intersection(&visible, &scaled, &scale->view) ||
+		!wlr_box_intersection(&visible, &visible, &scale->clip)) {
+		wlr_scene_node_set_enabled(&buffer->node, false);
+		return;
+	}
+
+	struct wlr_fbox surface_box = {
+		.x = (double)(visible.x - scaled.x) / scale->scale_x,
+		.y = (double)(visible.y - scaled.y) / scale->scale_y,
+		.width = (double)visible.width / scale->scale_x,
+		.height = (double)visible.height / scale->scale_y,
+	};
+	if (state) {
+		state->input_surface_box = surface_box;
+		state->input_surface_box.x =
+			fmax(0.0, fmin(state->input_surface_box.x, surface_w));
+		state->input_surface_box.y =
+			fmax(0.0, fmin(state->input_surface_box.y, surface_h));
+		state->input_surface_box.width =
+			fmax(0.0, fmin(state->input_surface_box.width,
+						   (double)surface_w - state->input_surface_box.x));
+		state->input_surface_box.height =
+			fmax(0.0, fmin(state->input_surface_box.height,
+						   (double)surface_h - state->input_surface_box.y));
+		state->input_width = visible.width;
+		state->input_height = visible.height;
+	}
+
+	struct wlr_fbox source_box;
+	struct wlr_fbox source_clip =
+		wlr_box_equal(&visible, &scaled) ? (struct wlr_fbox){0} : surface_box;
+	client_surface_get_source_box(surface, &source_clip, &source_box);
+	double overhang = wayland_source_overhang(&source_box, buffer->buffer);
+	enum wlr_scale_filter_mode filter_mode =
+		overhang > 0.0 && overhang <= 2.0 &&
+				wayland_buffer_is_device_aligned(buffer, scale, &visible,
+												 &scaled)
+			? WLR_SCALE_FILTER_NEAREST
+			: WLR_SCALE_FILTER_BILINEAR;
+	if (!client_buffer_clamp_source_box(buffer, &source_box)) {
+		wlr_scene_node_set_enabled(&buffer->node, false);
+		return;
+	}
+	if (state) {
+		state->input_scaled = state->input_surface_box.width > 0.0 &&
+							  state->input_surface_box.height > 0.0;
+	}
+
+	mango_scene_buffer_set_geometry(
+		buffer, surface->mapped, visible.x - parent_x, visible.y - parent_y,
+		&source_box, visible.width, visible.height, filter_mode);
+	if (state)
+		buffer->point_accepts_input = wayland_scene_buffer_point_accepts_input;
+}
+
+static void wayland_scale_scene_tree(struct wlr_scene_tree *tree,
+									 int32_t parent_x, int32_t parent_y,
+									 struct wayland_scale_data *scale) {
+	struct wlr_scene_node *node;
+	wl_list_for_each(node, &tree->children, link) {
+		if (node->type == WLR_SCENE_NODE_TREE) {
+			struct wlr_scene_tree *child = wlr_scene_tree_from_node(node);
+			wayland_scale_scene_tree(child, parent_x + node->x,
+									 parent_y + node->y, scale);
+		} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+			struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+			wayland_buffer_apply_scale(buffer, parent_x, parent_y, scale);
+		}
+	}
+}
+
+static void validate_surface_source_box(struct wlr_surface *surface, int sx,
+										int sy, void *data) {
+	struct source_box_validation_data *validation = data;
+	if (!validation->valid)
+		return;
+
+	struct wlr_box surface_box = {
+		.x = sx,
+		.y = sy,
+		.width = surface->current.width,
+		.height = surface->current.height,
+	};
+	struct wlr_box intersection;
+	if (!wlr_box_intersection(&intersection, validation->clip, &surface_box))
+		return;
+
+	struct wlr_fbox surface_clip = {
+		.x = intersection.x - sx,
+		.y = intersection.y - sy,
+		.width = intersection.width,
+		.height = intersection.height,
+	};
+	struct wlr_fbox source_box;
+	client_surface_get_source_box(surface, &surface_clip, &source_box);
+
+	if (source_box.x < 0 || source_box.y < 0 || source_box.width < 0 ||
+		source_box.height < 0) {
+		validation->valid = false;
+	}
+}
+
+static bool client_clip_source_boxes_valid(Client *c,
+										   const struct wlr_box *clip) {
+	struct source_box_validation_data validation = {
+		.clip = clip,
+		.valid = true,
+	};
+	wlr_surface_for_each_surface(client_surface(c), validate_surface_source_box,
+								 &validation);
+	return validation.valid;
+}
+
+static void wayland_scene_tree_reset_filter(struct wlr_scene_tree *tree) {
+	struct wlr_scene_node *node;
+	wl_list_for_each(node, &tree->children, link) {
+		if (node->type == WLR_SCENE_NODE_TREE) {
+			wayland_scene_tree_reset_filter(wlr_scene_tree_from_node(node));
+		} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+			struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+			if (wlr_scene_surface_try_from_buffer(buffer)) {
+				wlr_scene_buffer_set_filter_mode(buffer,
+												 WLR_SCALE_FILTER_BILINEAR);
+			}
+		}
+	}
+}
+
+static void client_set_surface_clip(Client *c, const struct wlr_box *clip) {
+	if (!client_clip_source_boxes_valid(c, clip))
+		return;
+	if (clip && !wlr_box_empty(clip) && wlr_box_equal(&c->surface_clip, clip))
+		return;
+
+	wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, clip);
+	c->surface_clip = clip ? *clip : (struct wlr_box){0};
+}
+
+static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
+									  const struct wlr_box *clip,
+									  struct wayland_scale_data *scale) {
+	if (!c || !c->scene_surface || !c->surface.xdg || !view || !clip ||
+		wlr_box_empty(view) || wlr_box_empty(clip))
+		return false;
+	struct wlr_box geometry = c->surface.xdg->geometry;
+	if (geometry.width <= 0 || geometry.height <= 0)
+		return false;
+
+	int32_t surface_x = 0;
+	int32_t surface_y = 0;
+	wlr_scene_node_coords(&c->scene_surface->node, &surface_x, &surface_y);
+	float output_scale =
+		c->mon && c->mon->wlr_output && c->mon->wlr_output->scale > 0.f
+			? c->mon->wlr_output->scale
+			: 1.f;
+	*scale = (struct wayland_scale_data){
+		.client = c,
+		.view = *view,
+		.clip = *clip,
+		.scale_x = (double)view->width / geometry.width,
+		.scale_y = (double)view->height / geometry.height,
+		.output_scale = output_scale,
+		.surface_x = surface_x,
+		.surface_y = surface_y,
+	};
+	return true;
+}
+
+static bool wayland_scene_tree_offset(Client *c, struct wlr_scene_tree *tree,
+									  int32_t *x, int32_t *y) {
+	*x = 0;
+	*y = 0;
+	struct wlr_scene_node *node = &tree->node;
+	while (node && node != &c->scene_surface->node) {
+		*x += node->x;
+		*y += node->y;
+		node = node->parent ? &node->parent->node : NULL;
+	}
+	return node == &c->scene_surface->node;
+}
+
+static void client_replay_wayland_surface(struct wayland_scale_surface *state) {
+	Client *c = state ? state->client : NULL;
+	struct wlr_scene_node *buffer_node =
+		state && state->buffer ? &state->buffer->node : NULL;
+	if (!c || !c->wayland_scale_active || !buffer_node ||
+		!buffer_node->parent) {
+		return;
+	}
+
+	struct wlr_box geometry = c->surface.xdg->geometry;
+	struct wlr_box view_clip = c->wayland_scale_clip;
+	view_clip.x -= geometry.x;
+	view_clip.y -= geometry.y;
+	struct wayland_scale_data scale;
+	if (!client_wayland_scale_data(c, &c->wayland_scale_view, &view_clip,
+								   &scale))
+		return;
+
+	int32_t parent_x = 0;
+	int32_t parent_y = 0;
+	if (!wayland_scene_tree_offset(c, buffer_node->parent, &parent_x,
+								   &parent_y)) {
+		return;
+	}
+	wayland_scale_scene_tree(buffer_node->parent, parent_x, parent_y, &scale);
+}
+
+static void client_update_wayland_clip(Client *c, const struct wlr_box *clip) {
+	if (!c || !c->scene_surface || !c->surface.xdg || !clip)
+		return;
+
+	struct wlr_box geometry = c->surface.xdg->geometry;
+	bool needs_scale = geometry.width > 0 && geometry.height > 0 &&
+					   !wlr_box_empty(clip) && client_animation_needs_scale(c);
+
+	if (!needs_scale) {
+		bool was_active = c->wayland_scale_active;
+		c->wayland_scale_active = false;
+		c->wayland_scale_view = (struct wlr_box){0};
+		c->wayland_scale_clip = (struct wlr_box){0};
+		if (was_active)
+			wayland_scene_tree_reset_filter(c->scene_surface);
+		client_set_surface_clip(c, clip);
+		return;
+	}
+
+	/*
+	 * Scale against the full animated content rect. The visible clip may be
+	 * smaller when the window is partially outside its output, but must not
+	 * change the content scale.
+	 */
+	struct wlr_box view = {
+		.width = c->animation.current.width - 2 * (int32_t)c->bw,
+		.height = c->animation.current.height - 2 * (int32_t)c->bw,
+	};
+	struct wlr_box view_clip = {
+		.x = clip->x - geometry.x,
+		.y = clip->y - geometry.y,
+		.width = clip->width,
+		.height = clip->height,
+	};
+	struct wayland_scale_data scale;
+	if (!client_wayland_scale_data(c, &view, &view_clip, &scale))
+		return;
+
+	if (!wlr_box_empty(&c->surface_clip))
+		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, NULL);
+	c->wayland_scale_active = true;
+	c->wayland_scale_view = view;
+	c->wayland_scale_clip = *clip;
+	wayland_scale_scene_tree(c->scene_surface, 0, 0, &scale);
+	c->surface_clip = (struct wlr_box){0};
+}
+
+static void client_replay_wayland_client(Client *c) {
+	if (!c || !c->wayland_scale_active || !c->surface.xdg)
+		return;
+	struct wlr_box clip = c->wayland_scale_clip;
+	client_update_wayland_clip(c, &clip);
+}
+
+static void handle_wayland_scale_surface_commit(struct wl_listener *listener,
+												void *data) {
+	struct wayland_scale_surface *state =
+		wl_container_of(listener, state, commit);
+	client_replay_wayland_surface(state);
+}
+
+static void wayland_scale_surface_addon_destroy(struct wlr_addon *addon) {
+	struct wayland_scale_surface *state;
+	state = wl_container_of(addon, state, surface_addon);
+	wlr_addon_finish(addon);
+	wl_list_remove(&state->commit.link);
+	wl_list_remove(&state->new_subsurface.link);
+	if (state->buffer)
+		wl_list_remove(&state->buffer_destroy.link);
+	wl_list_remove(&state->link);
+	free(state);
+}
+
+static const struct wlr_addon_interface wayland_scale_surface_addon_impl = {
+	.name = "mango_wayland_scale_surface",
+	.destroy = wayland_scale_surface_addon_destroy,
+};
+
+static void handle_wayland_scale_new_subsurface(struct wl_listener *listener,
+												void *data) {
+	struct wayland_scale_surface *state =
+		wl_container_of(listener, state, new_subsurface);
+	struct wlr_subsurface *subsurface = data;
+
+	wayland_scale_surface_add(state->client, subsurface->surface);
+	client_replay_wayland_client(state->client);
+}
+
+static struct wayland_scale_surface *
+wayland_scale_surface_add(Client *c, struct wlr_surface *surface) {
+	if (!c || !surface || wayland_scale_surface_find(c, surface))
+		return NULL;
+
+	struct wayland_scale_surface *state =
+		ecalloc(1, sizeof(struct wayland_scale_surface));
+	state->client = c;
+	state->surface = surface;
+	state->commit.notify = handle_wayland_scale_surface_commit;
+	state->new_subsurface.notify = handle_wayland_scale_new_subsurface;
+	state->buffer_destroy.notify = handle_wayland_scale_buffer_destroy;
+	wl_list_init(&state->buffer_destroy.link);
+	wlr_addon_init(&state->surface_addon, &surface->addons, c,
+				   &wayland_scale_surface_addon_impl);
+	wl_list_insert(c->wayland_scale_surfaces.prev, &state->link);
+	wl_signal_add(&surface->events.commit, &state->commit);
+	wl_signal_add(&surface->events.new_subsurface, &state->new_subsurface);
+	return state;
+}
+
+static void wayland_scale_surface_collect(struct wlr_scene_tree *tree,
+										  Client *c) {
+	struct wlr_scene_node *node;
+	wl_list_for_each(node, &tree->children, link) {
+		if (node->type == WLR_SCENE_NODE_TREE) {
+			wayland_scale_surface_collect(wlr_scene_tree_from_node(node), c);
+		} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+			struct wlr_scene_surface *scene_surface =
+				wlr_scene_surface_try_from_buffer(
+					wlr_scene_buffer_from_node(node));
+			if (scene_surface) {
+				wayland_scale_surface_add(c, scene_surface->surface);
+			}
+		}
+	}
+}
+
+void client_init_wayland_surface_scaling(Client *c) {
+	if (!c || c->type != XDGShell || !c->scene_surface)
+		return;
+	c->wayland_scale_active = false;
+	c->wayland_scale_view = (struct wlr_box){0};
+	c->wayland_scale_clip = (struct wlr_box){0};
+	wayland_scale_surface_collect(c->scene_surface, c);
+}
+
+bool client_animation_needs_scale(const Client *c) {
+	return c && (c->animainit_geom.width != c->geom.width ||
+				 c->animainit_geom.height != c->geom.height);
+}
+
+void client_cleanup_wayland_surface_scaling(Client *c) {
+	if (!c)
+		return;
+
+	bool was_active = c->wayland_scale_active;
+	c->wayland_scale_active = false;
+	c->wayland_scale_view = (struct wlr_box){0};
+	c->wayland_scale_clip = (struct wlr_box){0};
+	struct wayland_scale_surface *state;
+	struct wayland_scale_surface *tmp;
+	wl_list_for_each_safe(state, tmp, &c->wayland_scale_surfaces, link) {
+		if (state->buffer) {
+			state->buffer->point_accepts_input =
+				state->original_point_accepts_input;
+			wl_list_remove(&state->buffer_destroy.link);
+		}
+		wl_list_remove(&state->commit.link);
+		wl_list_remove(&state->new_subsurface.link);
+		wlr_addon_finish(&state->surface_addon);
+		wl_list_remove(&state->link);
+		free(state);
+	}
+	if (was_active && c->scene_surface)
+		wayland_scene_tree_reset_filter(c->scene_surface);
+}
+
+static bool client_clip_surface_to_monitor(Client *c, struct wlr_box *clip) {
+	bool needs_monitor_clip = c->animation.running || c->animation.tagining ||
+							  c->animation.tagouting ||
+							  !client_is_ignore_output_clip(c);
+	if (!needs_monitor_clip)
+		return true;
+
+	int32_t scene_x = c->animation.current.x;
+	int32_t scene_y = c->animation.current.y;
+	wlr_scene_node_coords(&c->scene->node, &scene_x, &scene_y);
+
+	struct wlr_box geometry;
+	client_get_geometry(c, &geometry);
+	struct wlr_box monitor_clip = {
+		.x = c->mon->m.x - scene_x - c->scene_surface->node.x + geometry.x,
+		.y = c->mon->m.y - scene_y - c->scene_surface->node.y + geometry.y,
+		.width = c->mon->m.width,
+		.height = c->mon->m.height,
+	};
+	return wlr_box_intersection(clip, clip, &monitor_clip);
+}
+
+void client_set_clip(Client *c) {
 	if (c->iskilling || !client_surface(c)->mapped)
 		return;
+	workspace_overview_client_frame(c);
+
+	if (c->drag_card_tree) {
+		client_drag_card_layout(c);
+		return;
+	}
 
 	/*
 	 * Overview card mode: content is shown by the independent card tree; update
@@ -1047,7 +1616,6 @@ void client_set_clip(Client *c, float factor) {
 	struct wlr_box clip_box;
 	bool should_render_client_surface = false;
 	struct ivec2 surface_clip_offset;
-	BufferData buffer_data;
 
 	struct fx_corner_radii current_corner_location =
 		set_client_corner_location(c);
@@ -1086,13 +1654,18 @@ void client_set_clip(Client *c, float factor) {
 		 */
 		if (client_is_x11(c))
 			client_update_xwayland_clip(c, &clip_box);
-		else if (!c->overview_scene_surface)
-			wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node,
-											   &clip_box);
+		else {
+			struct wlr_box surface_clip = clip_box;
+			if (!client_clip_surface_to_monitor(c, &surface_clip)) {
+				c->is_surface_hidden = true;
+				client_update_visibility(c);
+				return;
+			}
+			client_update_wayland_clip(c, &surface_clip);
+		}
 
-		buffer_set_effect(c, (BufferData){1.0f, 1.0f, clip_box.width,
-										  clip_box.height,
-										  current_corner_location, true});
+		buffer_set_effect(
+			c, (BufferData){.corner_location = current_corner_location});
 		return;
 	}
 
@@ -1132,44 +1705,36 @@ void client_set_clip(Client *c, float factor) {
 		client_update_xwayland_dest_size(c);
 
 	should_render_client_surface = clip_box.width > 0 && clip_box.height > 0;
-	c->is_surface_hidden = !should_render_client_surface;
-	client_update_visibility(c);
+	bool defer_surface_show = should_render_client_surface &&
+							  !client_is_x11(c) &&
+							  !client_is_ignore_output_clip(c);
+	if (!defer_surface_show) {
+		c->is_surface_hidden = !should_render_client_surface;
+		client_update_visibility(c);
+	}
 
 	if (!should_render_client_surface)
 		return;
 
-	/*
-	 * X11 clipping is already done above by client_update_xwayland_clip with
-	 * source_box; wlr_scene clip would scale the buffer by its physical size
-	 * and cannot be used for X11.
-	 */
-	if (!c->overview_scene_surface && !client_is_x11(c))
-		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip_box);
-
-	int32_t actual_surface_width =
-		geometry.width - surface_clip_offset.x - surface_clip_offset.width;
-	int32_t actual_surface_height =
-		geometry.height - surface_clip_offset.y - surface_clip_offset.height;
-
-	if (actual_surface_width <= 0 || actual_surface_height <= 0)
-		return;
-
-	buffer_data.should_scale = true;
-	buffer_data.width = clip_box.width;
-	buffer_data.height = clip_box.height;
-	buffer_data.corner_location = current_corner_location;
-
-	if (factor == 1.0 && !c->overview_scene_surface) {
-		buffer_data.width_scale = 1.0;
-		buffer_data.height_scale = 1.0;
-	} else {
-		buffer_data.width_scale =
-			(float)buffer_data.width / actual_surface_width;
-		buffer_data.height_scale =
-			(float)buffer_data.height / actual_surface_height;
+	if (!client_is_x11(c)) {
+		struct wlr_box surface_clip = clip_box;
+		if (!client_clip_surface_to_monitor(c, &surface_clip)) {
+			c->is_surface_hidden = true;
+			client_update_visibility(c);
+			return;
+		}
+		client_update_wayland_clip(c, &surface_clip);
+		if (defer_surface_show) {
+			c->is_surface_hidden = false;
+			client_update_visibility(c);
+		}
 	}
 
-	buffer_set_effect(c, buffer_data);
+	if (width <= 0 || height <= 0)
+		return;
+
+	buffer_set_effect(c,
+					  (BufferData){.corner_location = current_corner_location});
 }
 
 void fadeout_client_animation_next_tick(Client *c) {
@@ -1213,8 +1778,7 @@ void fadeout_client_animation_next_tick(Client *c) {
 	double opacity = MANGO_MAX(percent, 0);
 
 	if (config.animation_fade_out && !c->no_fade_out)
-		wlr_scene_node_for_each_buffer(&c->scene->node,
-									   scene_buffer_apply_opacity, &opacity);
+		scene_snapshot_apply_opacity(c->scene, opacity);
 
 	if (c->mon) {
 		bool scaling = client_close_animation_type(c) == ANIM_TYPE_ZOOM;
@@ -1224,10 +1788,61 @@ void fadeout_client_animation_next_tick(Client *c) {
 
 	if (animation_passed >= 1.0) {
 		wl_list_remove(&c->fadeout_link);
+		/*
+		 * The workspace overview keeps pointers to fadeout snapshots while
+		 * composing workspace previews. Rebuild those previews after unlinking
+		 * but before the snapshot scene is destroyed and the Client is freed.
+		 */
+		workspace_overview_client_removed(c);
 		wlr_scene_node_destroy(&c->scene->node);
 		free(c);
 	}
 }
+
+static void client_set_animated_geometry(Client *c, struct wlr_box box) {
+	if (!client_is_x11(c) && !client_is_ignore_output_clip(c) && c->mon &&
+		c->scene_surface && c->scene->node.enabled &&
+		c->scene_surface->node.enabled &&
+		(box.x != c->scene->node.x || box.y != c->scene->node.y)) {
+		int32_t sx = c->scene_surface->node.x, sy = c->scene_surface->node.y;
+		int32_t new_sx = c->isfullscreen ? 0 : (int32_t)c->bw;
+		int32_t new_sy = new_sx;
+		int32_t old_x = 0, old_y = 0;
+		wlr_scene_node_coords(&c->scene->node, &old_x, &old_y);
+		struct wlr_box geom = {0}, safe_mon, bridge;
+		client_get_geometry(c, &geom);
+		struct wlr_box old_mon = {
+			.x = c->mon->m.x - old_x - sx + geom.x,
+			.y = c->mon->m.y - old_y - sy + geom.y,
+			.width = c->mon->m.width,
+			.height = c->mon->m.height,
+		};
+		struct wlr_box new_mon = old_mon;
+		new_mon.x -= box.x - c->scene->node.x;
+		new_mon.y -= box.y - c->scene->node.y;
+		/*
+		 * Apply an early conservative clip so content that would spill onto a
+		 * neighboring output is hidden before the node moves. The final clip is
+		 * applied afterward, relaxing it to the correct visible region.
+		 */
+		const struct wlr_box *current_clip =
+			c->wayland_scale_active ? &c->wayland_scale_clip : &c->surface_clip;
+		if (sx == new_sx && sy == new_sy && !wlr_box_empty(current_clip) &&
+			wlr_box_intersection(&safe_mon, &old_mon, &new_mon) &&
+			wlr_box_intersection(&bridge, current_clip, &safe_mon)) {
+			client_update_wayland_clip(c, &bridge);
+		} else {
+			c->is_surface_hidden = true;
+			client_update_visibility(c);
+		}
+	}
+
+	wlr_scene_node_set_position(&c->scene->node, box.x, box.y);
+	c->animation.current = box;
+	c->is_pending_open_animation = false;
+	client_set_clip(c);
+}
+
 void client_animation_next_tick(Client *c) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -1250,29 +1865,27 @@ void client_animation_next_tick(Client *c) {
 	int32_t y = c->animation.initial.y +
 				(c->current.y - c->animation.initial.y) * factor;
 
-	wlr_scene_node_set_position(&c->scene->node, x, y);
-	c->animation.current = (struct wlr_box){
+	struct wlr_box box = {
 		.x = x,
 		.y = y,
 		.width = width,
 		.height = height,
 	};
-
-	c->is_pending_open_animation = false;
-	client_set_clip(c, factor);
+	client_set_animated_geometry(c, box);
 
 	if (animation_passed >= 1.0) {
 		c->animation.action = MOVE;
 		c->animation.tagining = false;
 		c->animation.running = false;
 		c->animation.overining = false;
+		c->animation.overview_transition = false;
 
 		if (c->animation.tagouting) {
 			c->animation.tagouting = false;
 			client_update_visibility(c);
 			c->animation.tagouted = true;
 			c->animation.current = c->geom;
-			client_set_clip(c, 1.0f);
+			client_set_clip(c);
 		} else {
 			/* Snap to the final box: an interpolated one can be a pixel off,
 			 * which leaves X11 content stretched (blurry). */
@@ -1288,8 +1901,19 @@ void client_animation_next_tick(Client *c) {
 
 		if (surface && server.selected_monitor &&
 			pointer_c == server.selected_monitor->sel &&
-			!server.selected_monitor->isoverview)
-			wlr_seat_pointer_notify_enter(server.seat, surface, sx, sy);
+			!server.selected_monitor->isoverview) {
+			double notify_sx = sx;
+			double notify_sy = sy;
+#ifdef XWAYLAND
+			if (client_is_x11(pointer_c) && config.xwayland_ignore_scale &&
+				pointer_c->xwayland_scale > 0.f) {
+				notify_sx *= pointer_c->xwayland_scale;
+				notify_sy *= pointer_c->xwayland_scale;
+			}
+#endif
+			mango_seat_pointer_notify_enter(server.seat, surface, notify_sx,
+											notify_sy);
+		}
 
 		c->need_output_flush = false;
 	}
@@ -1341,11 +1965,14 @@ void init_fadeout_client(Client *c) {
 		return;
 	}
 
-	fadeout_client->animation.duration = config.animation_duration_close;
+	fadeout_client->animation.duration =
+		animation_duration_for_type(CLOSE, config.animation_duration_close);
 	fadeout_client->geom = fadeout_client->current =
 		fadeout_client->animainit_geom = fadeout_client->animation.initial =
 			c->animation.current;
 	fadeout_client->mon = c->mon;
+	fadeout_client->tags = c->tags;
+	fadeout_client->isglobal = c->isglobal;
 	fadeout_client->animation_type_close = c->animation_type_close;
 	fadeout_client->animation.action = CLOSE;
 	fadeout_client->bw = c->bw;
@@ -1360,11 +1987,10 @@ void init_fadeout_client(Client *c) {
 		fadeout_client->current.width = 0;
 		fadeout_client->current.height = 0;
 	} else if (client_close_animation_type(c) == ANIM_TYPE_SLIDE) {
-		fadeout_client->current.y =
-			c->geom.y + c->geom.height / 2 >= c->mon->m.y + c->mon->m.height / 2
-				? c->mon->m.y + c->mon->m.height - c->animation.current.y
-				: c->mon->m.y - c->geom.height - c->animation.current.y;
-		fadeout_client->current.x = 0;
+		const struct wlr_box offset =
+			slide_offset(UNDIR, &fadeout_client->current, &c->mon->m);
+		fadeout_client->current.x = offset.x;
+		fadeout_client->current.y = offset.y;
 	} else {
 		fadeout_client->current.y =
 			(fadeout_client->geom.height -
@@ -1381,7 +2007,13 @@ void init_fadeout_client(Client *c) {
 	}
 
 	fadeout_client->animation.time_started = get_now_in_ms();
-	wlr_scene_node_set_enabled(&fadeout_client->scene->node, true);
+	/*
+	 * The workspace overview composes its own copy of the fadeout snapshot.
+	 * Keep the original LyrFadeOut node disabled while wsov is active so it
+	 * cannot show through wsov's transparent background.
+	 */
+	wlr_scene_node_set_enabled(&fadeout_client->scene->node,
+							   !workspace_overview_is_active_on(c->mon));
 	wl_list_insert(&server.fadeout_clients, &fadeout_client->fadeout_link);
 
 	request_fresh_all_monitors();
@@ -1393,7 +2025,8 @@ void client_set_finish_geometry(Client *c) {
 	wlr_scene_node_set_position(&c->scene->node, c->pending.x, c->pending.y);
 	c->animation.current = c->animainit_geom = c->animation.initial =
 		c->pending = c->current = c->geom;
-	client_set_clip(c, 1.0);
+	c->animation.overview_transition = false;
+	client_set_clip(c);
 	c->need_output_flush = false;
 }
 void client_animation_set_progress(Client *c, double p) {
@@ -1415,16 +2048,13 @@ void client_animation_set_progress(Client *c, double p) {
 	int32_t x = (int32_t)llround(from->x + (to->x - from->x) * p);
 	int32_t y = (int32_t)llround(from->y + (to->y - from->y) * p);
 
-	wlr_scene_node_set_position(&c->scene->node, x, y);
-	c->animation.current = (struct wlr_box){
+	struct wlr_box box = {
 		.x = x,
 		.y = y,
 		.width = width,
 		.height = height,
 	};
-
-	c->is_pending_open_animation = false;
-	client_set_clip(c, 1.0f);
+	client_set_animated_geometry(c, box);
 }
 void client_animation_resume(Client *c, double remaining) {
 	if (!c || !c->scene)
@@ -1438,12 +2068,14 @@ void client_animation_resume(Client *c, double remaining) {
 		c->animation.action = MOVE;
 		c->animation.tagining = false;
 		c->animation.overining = false;
+		c->animation.overview_transition = false;
 		c->animation.running = false;
 		if (c->animation.tagouting) {
 			c->animation.tagouting = false;
 			client_update_visibility(c);
 			c->animation.tagouted = true;
 			c->animation.current = c->geom;
+			client_set_clip(c);
 		}
 		c->need_output_flush = false;
 		return;
@@ -1459,6 +2091,10 @@ void client_commit(Client *c) {
 	c->current = c->pending;
 
 	if (c->animation.should_animate) {
+		/* For an in-flight animation, resize() has already copied
+		 * animation.current into animainit_geom. Only seed the current frame
+		 * for a new animation; otherwise initial must continue from the
+		 * current rendered position. */
 		if (!c->animation.running)
 			c->animation.current = c->animainit_geom;
 
@@ -1489,13 +2125,14 @@ void client_set_pending_state(Client *c) {
 	else if (c->animation.tagining)
 		c->animation.should_animate = true;
 	else if (c->animation.action == OVERVIEW &&
-			 c->animation.overview_enter_anim_set)
-		/* Overview enter animation: force start after setting the zoom; not
-		 * forced during pre-arrangement to avoid jitter. */
+			 c->animation.overview_enter_anim_set) {
+		/* Overview enter animation: force start once after setting the zoom;
+		 * later resizes must keep the running animation. */
 		c->animation.should_animate = true;
-	else if (c == server.grab_client ||
-			 (!c->is_pending_open_animation &&
-			  wlr_box_equal(&c->current, &c->pending)))
+		c->animation.overview_enter_anim_set = false;
+	} else if (c == server.grab_client ||
+			   (!c->is_pending_open_animation &&
+				wlr_box_equal(&c->current, &c->pending)))
 		c->animation.should_animate = false;
 	else
 		c->animation.should_animate = true;
@@ -1514,6 +2151,10 @@ void client_set_pending_state(Client *c) {
 		c->animation.duration = 0;
 	}
 
+	if (!c->animation.running && !c->animation.should_animate &&
+		!c->animation.overining)
+		c->animation.overview_transition = false;
+
 	client_commit(c);
 	c->dirty = true;
 }
@@ -1531,6 +2172,21 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 							   ? &server.scene_geometry
 							   : &c->mon->w;
 	struct wlr_box clip;
+
+	/* Border state can change with the visible client set during arrange, so
+	 * resolve it before geometry normalization adds the border minimum. */
+	if (c->no_border || c->iskilling)
+		c->bw = 0;
+	else if (!c->isfullscreen)
+		c->bw = config.borderpx;
+
+	bool hit_no_border = check_hit_no_border(c);
+	if (hit_no_border) {
+		c->bw = 0;
+		c->fake_no_border = true;
+	} else {
+		c->fake_no_border = false;
+	}
 
 	if (is_scroller_layout(c->mon) &&
 		(!c->isfloating || c == server.grab_client)) {
@@ -1556,23 +2212,28 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 	if (!c->is_pending_open_animation)
 		c->animation.begin_fade_in = false;
 
-	if (c->animation.overining) {
+	if (c->animation.overview_transition) {
 		c->animation.action = OVERVIEW;
-		c->animation.duration = config.animation_duration_tag;
+		c->animation.duration = animation_duration_for_type(
+			OVERVIEW, config.animation_duration_overview);
 	} else if (c->animation.action == OPEN && !c->animation.tagining &&
 			   !c->animation.tagouting && wlr_box_equal(&c->geom, &c->current))
 		; /* keep current action */
 	else if (c->animation.tagouting) {
-		c->animation.duration = config.animation_duration_tag;
+		c->animation.duration =
+			animation_duration_for_type(TAG, config.animation_duration_tag);
 		c->animation.action = TAG;
 	} else if (c->animation.tagining) {
-		c->animation.duration = config.animation_duration_tag;
+		c->animation.duration =
+			animation_duration_for_type(TAG, config.animation_duration_tag);
 		c->animation.action = TAG;
 	} else if (c->is_pending_open_animation) {
-		c->animation.duration = config.animation_duration_open;
+		c->animation.duration =
+			animation_duration_for_type(OPEN, config.animation_duration_open);
 		c->animation.action = OPEN;
 	} else {
-		c->animation.duration = config.animation_duration_move;
+		c->animation.duration =
+			animation_duration_for_type(MOVE, config.animation_duration_move);
 		c->animation.action = MOVE;
 	}
 
@@ -1585,19 +2246,6 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 		set_client_open_animation(c, c->geom);
 	else
 		c->animainit_geom = c->animation.current;
-
-	if (c->no_border || c->iskilling)
-		c->bw = 0;
-	else if (!c->isfullscreen)
-		c->bw = config.borderpx;
-
-	bool hit_no_border = check_hit_no_border(c);
-	if (hit_no_border) {
-		c->bw = 0;
-		c->fake_no_border = true;
-	} else {
-		c->fake_no_border = false;
-	}
 
 	if (!c->mon->isoverview)
 		c->configure_serial =
@@ -1632,7 +2280,7 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 		if (client_is_x11(c))
 			client_update_xwayland_clip(c, &clip);
 		else
-			wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip);
+			client_update_wayland_clip(c, &clip);
 		return;
 	}
 
@@ -1668,6 +2316,15 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 	}
 
 	client_set_pending_state(c);
+	if (opts.skip_animation) {
+		c->animation.running = false;
+		c->animation.should_animate = false;
+		c->animation.duration = 0;
+		c->animation.tagining = false;
+		c->animation.tagouting = false;
+		c->animation.action = MOVE;
+		client_set_finish_geometry(c);
+	}
 	client_update_border_color(c);
 }
 
@@ -1683,7 +2340,8 @@ void client_start_focus_animation(Client *c, bool focused) {
 	float *border_color = get_border_color(c);
 	float *dim_color = get_dim_color(c);
 
-	c->opacity_animation.duration = config.animation_duration_focus;
+	c->opacity_animation.duration =
+		animation_duration_for_type(FOCUS, config.animation_duration_focus);
 	c->opacity_animation.target_opacity =
 		focused ? c->focused_opacity : c->unfocused_opacity;
 	memcpy(c->opacity_animation.target_border_color, border_color,
@@ -1747,6 +2405,9 @@ void client_set_unfocused_opacity_animation(Client *c) {
 }
 void client_set_focused_opacity_animation(Client *c) {
 	wlr_scene_node_lower_to_bottom(&c->border->node);
+	if (c->shadow) {
+		wlr_scene_node_lower_to_bottom(&c->shadow->node);
+	}
 
 	if (!config.animations) {
 		client_update_border_color(c);
@@ -1868,6 +2529,12 @@ bool client_draw_frame(Client *c) {
 
 	if (!c || !client_surface(c)->mapped)
 		return false;
+
+	if (c->drag_card_tree) {
+		bool need_more_frames = client_set_focus_opacity(c);
+		client_drag_card_layout(c);
+		return need_more_frames;
+	}
 
 	// always render when scene is disabled
 	if (c->force_render && !c->scene->node.enabled) {

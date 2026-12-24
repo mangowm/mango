@@ -7,11 +7,13 @@
 #include "mango/layout/dwindle.h"
 #include "mango/layout/layout.h"
 #include "mango/layout/scroll.h"
+#include "mango/layout/tag_ratio.h"
 #include "mango/layout/vertical.h"
 #include "mango/manage/client.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <assert.h>
 #include <wlr/types/wlr_cursor.h>
 
@@ -312,11 +314,8 @@ void resize_tile_master_horizontal(Client *gc, bool isdrag, int32_t offsetx,
 		gc->master_inner_per = new_master_inner_per;
 		gc->stack_inner_per = new_stack_inner_per;
 
-		/* Broadcasts master_mfact_per to all tiled windows. */
-		wl_list_for_each(tc, &server.clients, link) {
-			if (VISIBLEON(tc, gc->mon) && ISTILED(tc))
-				tc->master_mfact_per = new_master_mfact_per;
-		}
+		tag_ratio_state_set_master_mfact(gc->mon, get_mon_curtag(gc->mon),
+										 new_master_mfact_per);
 
 		persist_tile_size_weights(gc->mon);
 
@@ -485,11 +484,8 @@ void resize_tile_master_vertical(Client *gc, bool isdrag, int32_t offsetx,
 		gc->master_inner_per = new_master_inner_per;
 		gc->stack_inner_per = new_stack_inner_per;
 
-		/* Broadcasts master_mfact_per. */
-		wl_list_for_each(tc, &server.clients, link) {
-			if (VISIBLEON(tc, gc->mon) && ISTILED(tc))
-				tc->master_mfact_per = new_master_mfact_per;
-		}
+		tag_ratio_state_set_master_mfact(gc->mon, get_mon_curtag(gc->mon),
+										 new_master_mfact_per);
 
 		persist_tile_size_weights(gc->mon);
 
@@ -1018,6 +1014,7 @@ void resize_tile_client(Client *gc, bool isdrag, int32_t offsetx,
 	if (gc->mon->last_resize_frame == gc->mon->frame_serial)
 		return;
 	gc->mon->last_resize_frame = gc->mon->frame_serial;
+	gc->mon->resize_ignore_skip_frame = true;
 
 	const Layout *current_layout =
 		gc->mon->pertag->ltidxs[get_client_tag_idx(gc)];
@@ -1074,6 +1071,10 @@ void reset_size_per_mon(Monitor *m, double total_left_stack_weight,
 	bool centered = m->pertag->ltidxs[tag]->id == CENTER_TILE;
 
 	wl_list_for_each(c, &server.clients, link) {
+		if (m->is_ws_overview && c->wsov_hidden &&
+			!workspace_overview_is_capturing_layout_on(m) &&
+			!workspace_overview_is_closing_on(m))
+			continue;
 		if (!VISIBLEON(c, m) || !ISFAKETILED(c))
 			continue;
 
@@ -1114,6 +1115,13 @@ void reset_size_per_mon(Monitor *m, double total_left_stack_weight,
 	}
 }
 
+static bool wsov_hidden_from_arrange(Monitor *m, Client *c) {
+	if (workspace_overview_is_capturing_layout_on(m))
+		return false;
+	return m->is_ws_overview && c->wsov_hidden &&
+		   !workspace_overview_is_closing_on(m);
+}
+
 void pre_calculate_before_arrange(Monitor *m, bool want_animation,
 								  bool from_view, bool only_calculate) {
 	Client *c = NULL;
@@ -1134,18 +1142,28 @@ void pre_calculate_before_arrange(Monitor *m, bool want_animation,
 	m->hide_clients = 0;
 
 	uint32_t tag = get_mon_curtag(m);
-	struct TagScrollerState *st = m->pertag->scroller_state[tag];
-
 	const Layout *cur_layout = m->pertag->ltidxs[tag];
+	if (layout_uses_tag_ratios(cur_layout))
+		tag_ratio_state_begin(m, tag, from_view);
+
+	struct TagScrollerState *st = m->pertag->scroller_state[tag];
 	if (cur_layout->id == SCROLLER || cur_layout->id == VERTICAL_SCROLLER) {
 		update_scroller_state(m);
 	}
 
 	wl_list_for_each(c, &server.clients, link) {
-		if (from_view && (c->isglobal || c->isunglobal)) {
-			set_size_per(m, c, true);
+		bool visible = VISIBLEON(c, m);
+		if (!only_calculate && !workspace_overview_is_capturing_layout_on(m) &&
+			VISIBLEON(m->sel, m) && !ISFULLSCREEN(m->sel) &&
+			!m->sel->isoverlay &&
+			!(config.float_full_to_top && m->sel->isfloating) &&
+			!wsov_hidden_from_arrange(m, m->sel) && visible &&
+			ISFULLSCREEN(c) && !c->isoverlay) {
+			clear_fullscreen_and_maximize_screen_state(c);
 		}
 
+		if (wsov_hidden_from_arrange(m, c))
+			continue;
 		if (c->group_bar && c->group_bar->scene->node.enabled) {
 			client_check_tab_node_visible(c);
 		}
@@ -1154,19 +1172,15 @@ void pre_calculate_before_arrange(Monitor *m, bool want_animation,
 			c->tags = m->tagset[m->seltags];
 		}
 
-		if (from_view && m->sel == NULL && c->isglobal && VISIBLEON(c, m)) {
-			client_focus(c, 1);
+		if (from_view && m->sel == NULL && c->isglobal && visible) {
+			client_focus(c, 1, false);
 		}
 
 		if (c->isminimized) {
 			m->hide_clients++;
 		}
 
-		if (VISIBLEON(c, m)) {
-			if (from_view && !client_only_in_one_tag(c)) {
-				set_size_per(m, c, true);
-			}
-
+		if (visible) {
 			if (!c->isunglobal)
 				m->visible_clients++;
 
@@ -1193,6 +1207,8 @@ void pre_calculate_before_arrange(Monitor *m, bool want_animation,
 
 	wl_list_for_each(c, &server.clients, link) {
 		if (c->iskilling)
+			continue;
+		if (wsov_hidden_from_arrange(m, c))
 			continue;
 
 		if (c->mon == m) {
@@ -1274,6 +1290,8 @@ void tag_gather_reset_slot(Monitor *m, uint32_t tag) {
 	m->pertag->open_as_floating[tag] = 0;
 	m->pertag->dwindle_root[tag] = NULL;
 	m->pertag->scroller_state[tag] = NULL;
+	m->pertag->tab_state[tag] = NULL;
+	tag_ratio_state_reset(m, tag);
 
 	for (i = 0; i < config.tag_rules_count; i++) {
 		const ConfigTagRule *tr = &config.tag_rules[i];
@@ -1302,6 +1320,8 @@ void tag_gather_move_pertag(Monitor *m, uint32_t dst, uint32_t src) {
 	m->pertag->config_ltidxs[dst] = m->pertag->config_ltidxs[src];
 	m->pertag->ltidxs[dst] = m->pertag->ltidxs[src];
 	m->pertag->scroller_state[dst] = m->pertag->scroller_state[src];
+	m->pertag->tab_state[dst] = m->pertag->tab_state[src];
+	tag_ratio_state_move(m, dst, src);
 	tag_gather_reset_slot(m, src);
 }
 
@@ -1450,7 +1470,11 @@ void arrange(Monitor *m, bool want_animation, bool from_view) {
 	if (m->isoverview) {
 		overviewlayout.arrange(m);
 	} else {
-		m->pertag->ltidxs[get_mon_curtag(m)]->arrange(m);
+		uint32_t tag = get_mon_curtag(m);
+		const Layout *layout = m->pertag->ltidxs[tag];
+		layout->arrange(m);
+		if (layout_uses_tag_ratios(layout))
+			sync_tag_ratio_state_from_clients(m, tag);
 	}
 
 	if (is_tag0) {
@@ -1471,4 +1495,5 @@ void arrange(Monitor *m, bool want_animation, bool from_view) {
 	}
 
 	printstatus(IPC_WATCH_ARRANGGE);
+	workspace_overview_layout_changed(m);
 }

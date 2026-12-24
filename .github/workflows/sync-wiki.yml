@@ -5,36 +5,48 @@ on:
     branches: [main]
     paths:
       - docs/**
+  workflow_dispatch:
 
 concurrency:
   group: sync-wiki
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   sync-wiki:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Clone wiki
         run: |
           git clone --depth 1 \
             https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.wiki.git \
-            wiki-temp
+            wiki-repo
 
       - name: Sync docs to wiki
         run: |
-          find wiki-temp -not -path 'wiki-temp/.git*' -type f -delete
+          set -euo pipefail
+          mkdir wiki-temp
+          python3 -m py_compile .github/scripts/sync-wiki.py
           python3 .github/scripts/sync-wiki.py
+          cp -a wiki-repo/.git wiki-temp/.git
+          rm -rf wiki-repo
 
       - name: Commit and push
         working-directory: wiki-temp
         run: |
+          set -euo pipefail
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Wiki is already up to date."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git diff --staged --quiet || git commit -m "sync from ${{ github.sha }}"
+          git commit -m "sync from ${{ github.sha }}"
           git push

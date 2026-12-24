@@ -78,11 +78,27 @@ Specific settings for laptop trackpads. Some settings may require a relogin to t
 | `swipe_min_threshold` | `1` | Minimum swipe threshold when use gesture. |
 | `gesture_live` | `1` | Drive tag/focus/overview transitions while the fingers are still moving (`1`), instead of only after release (`0`). |
 | `gesture_swipe_distance` | `300` | Finger travel (px) that corresponds to one full page transition. |
-| `gesture_swipe_cancel_ratio` | `0.5` | Releasing after the last page was dragged past this fraction commits it; below it, the transition animates back. |
+| `gesture_swipe_cancel_ratio` | `0.5` | Release after dragging or pinching past this fraction of a transition to commit it; below it, the transition animates back. |
 | `gesture_swipe_min_speed_to_force` | `10` | Average per-event speed (px) that forces a commit even below the cancel ratio (for quick flicks). |
 | `button_map` | `0` | `0` (Left/right/middle), `1` (Left/middle/right). |
 | `trackpad_scroll_factor` | `1.0` | Scroll factor for trackpad scroll speed (0.1–10.0). |
 ---
+
+### Workspace Overview Scroll Deceleration
+
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| `workspace_overview_scroll_decel_start_interval` | `50` | Scroll events faster than this interval are decelerated. Range: 1–1000 ms. |
+| `workspace_overview_scroll_decel_gain` | `0.5` | Deceleration strength. Lower values are slower; `1.0` disables deceleration. Range: 0.0–1.0. |
+
+```ini
+workspace_overview_scroll_decel_start_interval=50
+workspace_overview_scroll_decel_gain=0.5
+```
+
+Lower `workspace_overview_scroll_decel_gain` for stronger deceleration.
+Increase `workspace_overview_scroll_decel_start_interval` to start decelerating
+at a slower scroll speed.
 
 ### Touchscreen Settings
 
@@ -263,7 +279,7 @@ the XKB defaults), so a rule like `kb_layout:pt` is not affected by a global
 | Common | `middle_button_emulation` | `1` emulates the middle button |
 | Common | `send_events_mode` | `0` enabled, `1` disabled, `2` disabled with external mouse |
 | Common | `scroll_button` / `click_method` / `drag_lock` / `button_map` | libinput settings, see descriptions below |
-| Touch / tablet | `monitor` | Pin the touch or tablet device to one output. Accepts a [monitor spec](/docs/configuration/monitors#monitor-spec-format); unset follows the current screen |
+| Touch / tablet | `monitor` | Pin the touch or tablet device to one output. Accepts a [monitor spec](/wm/configuration/monitors#monitor-spec-format); unset follows the current screen |
 | Tablet | `map_focus_monitor` | `1` makes the tablet follow the currently focused monitor. Off by default, so a tablet stays unmapped unless `monitor` is also set |
 
 > **Info:** If a rule's keyboard layout fails to compile (e.g. `kb_layout:ru`

@@ -7,11 +7,13 @@
 #include "mango/ext-protocol/text-input.h"
 #include "mango/input/device.h"
 #include "mango/input/pointer.h"
+#include "mango/input/seat.h"
 #include "mango/ipc/ipc.h"
 #include "mango/manage/client.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
 #include "mango/switcher/switcher.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <wlr/backend/libinput.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_compositor.h>
@@ -191,7 +193,7 @@ int32_t keyboard_repeat(void *data) {
 	for (i = 0; i < group->nsyms; i++)
 		keyboard_check_keybinding(WL_KEYBOARD_KEY_STATE_PRESSED, false,
 								  group->mods, group->keysyms[i],
-								  group->keycode);
+								  group->keycode, true);
 
 	return 0;
 }
@@ -248,10 +250,10 @@ bool keyboard_process_global_keypress(struct wlr_surface *last_surface,
 						(r->id && regex_match(r->id, appid) && r->title &&
 						 regex_match(r->title, title))) {
 						reset = true;
-						wlr_seat_keyboard_enter(server.seat, client_surface(c),
-												keycodes, 0,
-												&keyboard->modifiers);
-						wlr_seat_keyboard_send_key(
+						mango_seat_keyboard_enter(server.seat,
+												  client_surface(c), keycodes,
+												  0, &keyboard->modifiers);
+						mango_seat_keyboard_send_key(
 							server.seat, event->time_msec, event->keycode,
 							event->state);
 						goto done;
@@ -263,8 +265,8 @@ bool keyboard_process_global_keypress(struct wlr_surface *last_surface,
 
 done:
 	if (reset)
-		wlr_seat_keyboard_enter(server.seat, last_surface, keycodes, 0,
-								&keyboard->modifiers);
+		mango_seat_keyboard_enter(server.seat, last_surface, keycodes, 0,
+								  &keyboard->modifiers);
 	return reset;
 }
 
@@ -583,7 +585,8 @@ void keyboard_unmark_bound_key(uint32_t keycode) {
 }
 
 int32_t keyboard_check_keybinding(uint32_t state, bool is_locked, uint32_t mods,
-								  xkb_keysym_t sym, uint32_t keycode) {
+								  xkb_keysym_t sym, uint32_t keycode,
+								  bool is_repeat) {
 	/*
 	 * Here we handle compositor keybindings. This is when the compositor is
 	 * processing keys, rather than passing them on to the client for its
@@ -632,6 +635,11 @@ int32_t keyboard_check_keybinding(uint32_t state, bool is_locked, uint32_t mods,
 			   keycode == k->keysymcode.keycode.keycode2 ||
 			   keycode == k->keysymcode.keycode.keycode3))) &&
 			k->func) {
+
+			/* A "n" binding fires once per press: ignore key repeat events.
+			 * Stop here so a repeat never falls through to another binding. */
+			if (is_repeat && k->isnorepeat)
+				break;
 
 			if (!k->ispassapply) {
 				handled = 1;
@@ -718,6 +726,9 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 	int32_t handled = 0;
 	uint32_t mods = wlr_keyboard_get_modifiers(group->keyboard);
+	bool wsov_active = !server.session_locked &&
+					   workspace_overview_is_active_on(server.selected_monitor);
+	bool wsov_intercepts_keyboard = wsov_active && !server.exclusive_focus;
 
 	wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
 
@@ -757,7 +768,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 	for (i = 0; i < nsyms; i++)
 		handled = keyboard_check_keybinding(event->state, server.session_locked,
-											mods, syms[i], keycode) ||
+											mods, syms[i], keycode, false) ||
 				  handled;
 
 	/* The press was swallowed, so swallow its release too. */
@@ -765,6 +776,34 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 		keyboard_is_bound_key(keycode)) {
 		keyboard_unmark_bound_key(keycode);
 		handled = 1;
+	}
+
+	/* The workspace overview is modal. Presses which are not bindings and
+	 * are not handled by its navigation must not leak to a hidden client.
+	 * Mark the press so its matching release is swallowed without changing
+	 * the normal handling of keys which were already held before entry. */
+	if (wsov_intercepts_keyboard &&
+		event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		/* Mark before navigation can move focus. client_notify_enter() excludes
+		 * consumed keycodes, so the held navigation key is not replayed to the
+		 * newly focused client. */
+		keyboard_mark_bound_key(keycode);
+
+		/* Configured shortcuts keep priority while the workspace overview is
+		 * open. Only unmodified keys which did not match a binding navigate. */
+		if (!handled && CLEANMASK(mods) == 0) {
+			for (i = 0; i < nsyms; i++) {
+				if (workspace_overview_handle_key(syms[i])) {
+					handled = 1;
+					break;
+				}
+			}
+		}
+
+		server.last_hold_keycode = 0;
+		group->nsyms = 0;
+		wl_event_source_timer_update(group->key_repeat_source, 0);
+		return;
 	}
 
 	if (handled && group->keyboard->repeat_info.delay > 0 &&
@@ -794,7 +833,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 		Client *target = keyboard_find_jump_client(m, keycode);
 		if (target != NULL) {
-			client_focus(target, 1);
+			client_focus(target, 1, false);
 			toggle_overview(&(Arg){.tc = target});
 			return;
 		}
@@ -810,7 +849,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 #endif
 		;
 	/* passed keys don't get repeated */
-	if (pass && syms)
+	if (!wsov_active && pass && syms)
 		hit_global = keyboard_process_global_keypress(
 			last_surface, group->keyboard, event, mods, syms[0], keycode);
 
@@ -829,8 +868,8 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 			group->prev_seat_keyboard = active;
 		wlr_seat_set_keyboard(server.seat, group->keyboard);
 		/* Pass unhandled keycodes along to the client. */
-		wlr_seat_keyboard_notify_key(server.seat, event->time_msec,
-									 event->keycode, event->state);
+		mango_seat_keyboard_notify_key(server.seat, event->time_msec,
+									   event->keycode, event->state);
 	}
 }
 
@@ -858,8 +897,8 @@ void handle_keyboard_modifiers(struct wl_listener *listener, void *data) {
 			group->prev_seat_keyboard = active;
 		wlr_seat_set_keyboard(server.seat, group->keyboard);
 		/* Send modifiers to the client. */
-		wlr_seat_keyboard_notify_modifiers(server.seat,
-										   &group->keyboard->modifiers);
+		mango_seat_keyboard_notify_modifiers(server.seat,
+											 &group->keyboard->modifiers);
 	}
 
 	xkb_layout_index_t current = xkb_state_serialize_layout(
@@ -933,12 +972,13 @@ void reset_keyboard_layout(void) {
 
 	wlr_keyboard_set_keymap(keyboard, new_keymap);
 
-	wlr_keyboard_notify_modifiers(keyboard, depressed, latched, locked_mods, 0);
+	wlr_keyboard_notify_modifiers(keyboard, depressed, latched, locked_mods,
+								  current);
 	keyboard->modifiers.group = current; // Keep the same layout index
 
 	// Update seat
 	wlr_seat_set_keyboard(server.seat, keyboard);
-	wlr_seat_keyboard_notify_modifiers(server.seat, &keyboard->modifiers);
+	mango_seat_keyboard_notify_modifiers(server.seat, &keyboard->modifiers);
 
 	InputDevice *id;
 	wl_list_for_each(id, &server.input_devices, link) {
@@ -951,12 +991,9 @@ void reset_keyboard_layout(void) {
 		struct wlr_keyboard *tkb = (struct wlr_keyboard *)id->device_data;
 
 		wlr_keyboard_set_keymap(tkb, keyboard->keymap);
-		wlr_keyboard_notify_modifiers(tkb, depressed, latched, locked_mods, 0);
-		tkb->modifiers.group = 0;
-
-		// 7. Update the seat
-		wlr_seat_set_keyboard(server.seat, tkb);
-		wlr_seat_keyboard_notify_modifiers(server.seat, &tkb->modifiers);
+		wlr_keyboard_notify_modifiers(tkb, depressed, latched, locked_mods,
+									  current);
+		tkb->modifiers.group = current;
 	}
 
 	// Cleanup

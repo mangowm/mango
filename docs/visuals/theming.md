@@ -26,7 +26,6 @@ root_color=0x323232ff
 # Inactive window border
 border_color=0x444444ff
 
-# Drop shadow when dragging windows
 drop_color=0x8FBA7C55
 
 # Split window border color in manual dwindle layout
@@ -50,7 +49,7 @@ You can also color-code windows based on their state:
 | Global | `global_color` | `0xb153a7ff` |
 | Overlay | `overlay_color` | `0x14a57cff` |
 
-> **Tip:** For scratchpad window sizing, see [Scratchpad](/docs/window-management/scratchpad) configuration.
+> **Tip:** For scratchpad window sizing, see [Scratchpad](/wm/window-management/scratchpad) configuration.
 
 ### Overview Jump Mode
 | Setting | Default | Description |

@@ -27,9 +27,44 @@ struct ScrollerStackNode *find_scroller_node(struct TagScrollerState *st,
 	return NULL;
 }
 
+static struct ScrollerStackNode *
+find_scroller_stack_head(struct TagScrollerState *st, Client *c) {
+	struct ScrollerStackNode *node = find_scroller_node(st, c);
+	if (!node)
+		return NULL;
+	while (node->prev_in_stack)
+		node = node->prev_in_stack;
+	return node;
+}
+
+static struct ScrollerStackNode *
+find_scroller_focus_root(Monitor *m, struct TagScrollerState *st) {
+	struct ScrollerStackNode *root = NULL;
+
+	if (m->sel && ISSCROLLTILED(m->sel)) {
+		root = find_scroller_stack_head(st, m->sel);
+		if (root)
+			return root;
+	}
+
+	if (m->sel) {
+		root = find_scroller_stack_head(st, center_tiled_select(m));
+		if (root)
+			return root;
+	}
+
+	if (m->prevsel && ISSCROLLTILED(m->prevsel))
+		root = find_scroller_stack_head(st, m->prevsel);
+
+	return root;
+}
+
 /* Creates a new node and inserts it into the tag state all list. */
 struct ScrollerStackNode *scroller_node_create(struct TagScrollerState *st,
 											   Client *c) {
+	struct ScrollerStackNode *existing = find_scroller_node(st, c);
+	if (existing)
+		return existing;
 	struct ScrollerStackNode *n = calloc(1, sizeof(*n));
 	n->client = c;
 	n->scroller_proportion = c->scroller_proportion;
@@ -103,6 +138,12 @@ void sync_scroller_state_to_clients(Monitor *m, uint32_t tag) {
 		c->scroller_stack_proportion = n->scroller_stack_weight;
 		c->scroller_proportion_single = n->scroller_proportion_single;
 	}
+}
+
+void scroller_sync_current(Monitor *m) {
+	if (!m || !m->pertag || !is_scroller_layout(m))
+		return;
+	sync_scroller_state_to_clients(m, get_mon_curtag(m));
 }
 
 void vertical_scroll_adjust_fullandmax(Client *c, struct wlr_box *target_geom) {
@@ -381,23 +422,12 @@ void scroller(Monitor *m) {
 		return;
 	}
 
-	struct ScrollerStackNode *root_node = NULL;
-	if (m->sel && ISSCROLLTILED(m->sel)) {
-		root_node = find_scroller_node(st, m->sel);
-		if (root_node) {
-			while (root_node->prev_in_stack)
-				root_node = root_node->prev_in_stack;
-		}
+	struct ScrollerStackNode *root_node = find_scroller_focus_root(m, st);
+	if (!root_node) {
+		sync_scroller_state_to_clients(m, tag);
+		free(heads);
+		return;
 	}
-	if (!root_node && m->prevsel && ISSCROLLTILED(m->prevsel)) {
-		root_node = find_scroller_node(st, m->prevsel);
-		if (root_node) {
-			while (root_node->prev_in_stack)
-				root_node = root_node->prev_in_stack;
-		}
-	}
-	if (!root_node)
-		root_node = heads[n_heads / 2]; /* Simple fallback. */
 
 	int32_t focus_index = -1;
 	for (int i = 0; i < n_heads; i++) {
@@ -406,8 +436,11 @@ void scroller(Monitor *m) {
 			break;
 		}
 	}
-	if (focus_index < 0)
-		focus_index = n_heads / 2;
+	if (focus_index < 0) {
+		sync_scroller_state_to_clients(m, tag);
+		free(heads);
+		return;
+	}
 
 	/* Decides whether scrolling, overspread, or centering is needed. */
 	bool need_scroller = false;
@@ -625,23 +658,12 @@ void vertical_scroller(Monitor *m) {
 		return;
 	}
 
-	struct ScrollerStackNode *root_node = NULL;
-	if (m->sel && ISSCROLLTILED(m->sel)) {
-		root_node = find_scroller_node(st, m->sel);
-		if (root_node) {
-			while (root_node->prev_in_stack)
-				root_node = root_node->prev_in_stack;
-		}
+	struct ScrollerStackNode *root_node = find_scroller_focus_root(m, st);
+	if (!root_node) {
+		sync_scroller_state_to_clients(m, tag);
+		free(heads);
+		return;
 	}
-	if (!root_node && m->prevsel && ISSCROLLTILED(m->prevsel)) {
-		root_node = find_scroller_node(st, m->prevsel);
-		if (root_node) {
-			while (root_node->prev_in_stack)
-				root_node = root_node->prev_in_stack;
-		}
-	}
-	if (!root_node)
-		root_node = heads[n_heads / 2];
 
 	int32_t focus_index = -1;
 	for (int i = 0; i < n_heads; i++) {
@@ -650,8 +672,11 @@ void vertical_scroller(Monitor *m) {
 			break;
 		}
 	}
-	if (focus_index < 0)
-		focus_index = n_heads / 2;
+	if (focus_index < 0) {
+		sync_scroller_state_to_clients(m, tag);
+		free(heads);
+		return;
+	}
 
 	bool need_scroller = false;
 	bool over_overspread_to_up = false;
@@ -799,24 +824,43 @@ void vertical_scroller(Monitor *m) {
 	free(heads);
 }
 
-void scroller_remove_client(Client *c) {
-	Monitor *m;
-	wl_list_for_each(m, &server.monitors, link) {
-		for (uint32_t t = 0; t < PERTAG_SLOTS; t++) {
-			struct TagScrollerState *st = m->pertag->scroller_state[t];
-			if (!st)
-				continue;
-			struct ScrollerStackNode *node = find_scroller_node(st, c);
-			if (node) {
-				scroller_node_remove(st, node);
-			}
-		}
+bool scroller_remove_client_in_tag(Monitor *m, uint32_t tag, Client *c) {
+	struct TagScrollerState *st = m->pertag->scroller_state[tag];
+	struct ScrollerStackNode *node;
+	bool changed = false;
+	while (st && (node = find_scroller_node(st, c))) {
+		scroller_node_remove(st, node);
+		changed = true;
 	}
+	return changed;
+}
+
+bool scroller_replace_client_in_tag(Monitor *m, uint32_t tag, Client *old,
+									Client *new) {
+	if (!old || !new || old == new)
+		return false;
+	struct TagScrollerState *st = m->pertag->scroller_state[tag];
+	if (!st)
+		return false;
+	struct ScrollerStackNode *node = find_scroller_node(st, old);
+	if (!node)
+		return false;
+	bool changed = false;
+	struct ScrollerStackNode *new_node;
+	while ((new_node = find_scroller_node(st, new))) {
+		scroller_node_remove(st, new_node);
+		changed = true;
+	}
+	node->client = new;
+	changed = true;
+	while ((node = find_scroller_node(st, old)))
+		scroller_node_remove(st, node);
+	return changed;
 }
 
 void scroller_insert_stack(Client *c, Client *target_client,
 						   bool insert_before) {
-	if (!target_client || target_client->mon != c->mon)
+	if (!target_client || target_client == c || target_client->mon != c->mon)
 		return;
 
 	if (c->isfullscreen)

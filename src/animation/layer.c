@@ -5,6 +5,7 @@
 #include "mango/manage/client.h"
 #include "mango/manage/layer.h"
 #include "mango/manage/monitor.h"
+#include "mango/workspace_overview/workspace_overview.h"
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
@@ -224,11 +225,10 @@ void set_layer_dir_animaiton(LayerSurface *l, struct wlr_box *geo) {
 void layer_draw_shield(LayerSurface *l) {
 	int32_t width, height;
 
-	if (!l->mapped)
+	if (!l->mapped || !l->shield)
 		return;
 
 	if (server.active_capture_count > 0 && l->shield_when_capture) {
-
 		layer_actual_size(l, &width, &height);
 
 		if (width <= 0 || height <= 0) {
@@ -240,14 +240,13 @@ void layer_draw_shield(LayerSurface *l) {
 		wlr_scene_node_set_position(&l->shield->node, 0, 0);
 		wlr_scene_rect_set_size(l->shield, width, height);
 		wlr_scene_node_set_enabled(&l->shield->node, true);
-	} else {
-		if (l->shield->node.enabled) {
-			wlr_scene_node_lower_to_bottom(&l->shield->node);
-			wlr_scene_node_set_position(&l->shield->node, 0, 0);
-			wlr_scene_node_set_enabled(&l->shield->node, false);
-		}
+	} else if (l->shield->node.enabled) {
+		wlr_scene_node_lower_to_bottom(&l->shield->node);
+		wlr_scene_node_set_position(&l->shield->node, 0, 0);
+		wlr_scene_node_set_enabled(&l->shield->node, false);
 	}
 }
+
 void layer_draw_shadow(LayerSurface *l) {
 	if (!l->mapped || !l->shadow)
 		return;
@@ -360,8 +359,7 @@ void fadeout_layer_animation_next_tick(LayerSurface *l) {
 	double opacity = MANGO_MAX(percent, 0.0f);
 
 	if (config.animation_fade_out)
-		wlr_scene_node_for_each_buffer(&l->scene->node,
-									   scene_buffer_apply_opacity, &opacity);
+		scene_snapshot_apply_opacity(l->scene, opacity);
 
 	if (animation_passed >= 1.0) {
 		wl_list_remove(&l->fadeout_link);
@@ -532,9 +530,14 @@ void init_fadeout_layers(LayerSurface *l) {
 	struct wlr_box usable_area;
 	get_layer_area_bound(l, &usable_area);
 
+	struct wlr_scene_tree *fadeout_parent =
+		workspace_overview_layer_fadeout_parent(l);
+	if (!fadeout_parent)
+		fadeout_parent = server.layers[LyrFadeOut];
+
 	wlr_scene_node_set_enabled(&l->scene->node, true);
 	fadeout_layer->scene =
-		wlr_scene_tree_snapshot(&l->scene->node, server.layers[LyrFadeOut]);
+		wlr_scene_tree_snapshot(&l->scene->node, fadeout_parent);
 	wlr_scene_node_set_enabled(&l->scene->node, false);
 
 	if (!fadeout_layer->scene) {
@@ -542,7 +545,8 @@ void init_fadeout_layers(LayerSurface *l) {
 		return;
 	}
 
-	fadeout_layer->animation.duration = config.animation_duration_close;
+	fadeout_layer->animation.duration =
+		animation_duration_for_type(CLOSE, config.animation_duration_close);
 	fadeout_layer->geom = fadeout_layer->current =
 		fadeout_layer->animainit_geom = fadeout_layer->animation.initial =
 			l->animation.current;
@@ -638,6 +642,14 @@ void layer_set_pending_state(LayerSurface *l) {
 		}
 	} else {
 		l->animainit_geom = l->animation.current;
+		/* MOVE does not scale the layer buffers unless ZOOM is in use. Match
+		 * their new size immediately so shadows and capture shields do not
+		 * trail the already-resized layer. */
+		if (l->animation.action == MOVE &&
+			layer_open_animation_type(l) != ANIM_TYPE_ZOOM) {
+			l->animainit_geom.width = l->pending.width;
+			l->animainit_geom.height = l->pending.height;
+		}
 	}
 	if (!config.animations || !config.layer_animations || l->no_animation ||
 		l->layer_surface->current.layer ==

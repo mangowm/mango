@@ -131,6 +131,7 @@ struct MangoServer {
 
 	/* Drag / resize */
 	Client *grab_client, *drop_client;
+	uint32_t grab_button; /* pointer button that started the grab */
 	uint32_t resize_edge;
 	uint32_t hover_resize_edge;
 	bool hover_resize_floating;
@@ -186,15 +187,6 @@ struct MangoServer {
 	uint32_t locked_modifiers;
 	void *exclusive_focus;
 	pid_t child_pid;
-
-	/* Pre-baked animation curves */
-	struct dvec2 *baked_points_move;
-	struct dvec2 *baked_points_open;
-	struct dvec2 *baked_points_tag;
-	struct dvec2 *baked_points_close;
-	struct dvec2 *baked_points_focus;
-	struct dvec2 *baked_points_opafadein;
-	struct dvec2 *baked_points_opafadeout;
 
 	/* Cursor hiding / input keep-alive */
 	struct wl_event_source *hide_cursor_source;
