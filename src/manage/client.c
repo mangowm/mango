@@ -1863,7 +1863,8 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 	// if no geom rule hit and is normal winodw, use the center pos and record
 	// the hit size
 	if (!c->iscustompos &&
-		(!client_is_x11(c) || (c->geom.x == 0 && c->geom.y == 0))) {
+		(!client_is_x11(c) || c->isnamedscratchpad ||
+		 (c->geom.x == 0 && c->geom.y == 0))) {
 		struct wlr_box pending_center_geom =
 			c->iscustomsize ? c->float_geom : c->geom;
 		c->float_geom = c->geom =
