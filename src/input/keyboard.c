@@ -833,7 +833,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 		Client *target = keyboard_find_jump_client(m, keycode);
 		if (target != NULL) {
-			client_focus(target, 1, false);
+			client_focus(target, (FocusOpts){.lift = true});
 			toggle_overview(&(Arg){.tc = target});
 			return;
 		}

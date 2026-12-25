@@ -864,7 +864,8 @@ void pointer_warp_to_constraint_hint(void) {
 
 void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
 	/* Focus enter isn't sent during drag, so refocus the focused node. */
-	client_focus(client_focus_top(server.selected_monitor), 1, false);
+	client_focus(client_focus_top(server.selected_monitor),
+				 (FocusOpts){.lift = true});
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -1211,7 +1212,8 @@ void pointer_end_grab_client(bool follow_pointer) {
 		target_mon = gc->mon;
 	set_selected_monitor(target_mon);
 	client_update_oldmonname_record(gc, server.selected_monitor);
-	client_set_monitor(gc, server.selected_monitor, 0, true);
+	client_set_monitor(gc, server.selected_monitor, 0, true,
+					   (FocusOpts){.lift = true});
 	/* if the view changed mid-drag, drop onto the current tag
 	 * instead of silently returning to the original one */
 	if (!VISIBLEON(gc, server.selected_monitor))
@@ -1418,7 +1420,7 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 			if (dc && !dc->iskilling) {
 				if (client_is_group_member(dc))
 					client_group_leave(dc);
-				client_focus(dc, 1, false);
+				client_focus(dc, (FocusOpts){.lift = true});
 				if (pointer_begin_move_resize(dc, CurMove, server.cursor->x,
 											  server.cursor->y, 0))
 					server.grab_button = BTN_LEFT;
@@ -1525,7 +1527,7 @@ void pointer_focus(Client *c, struct wlr_surface *surface, double sx, double sy,
 		 (server.selected_monitor && server.selected_monitor->sel &&
 		  server.selected_monitor->sel != c)) &&
 		!client_is_unmanaged(c) && VISIBLEON(c, c->mon))
-		client_focus(c, 0, true);
+		client_focus(c, (FocusOpts){.sloppy = true});
 
 	if (server.active_constraint && !pointer_constraint_activation_allowed(
 										server.active_constraint, surface))
@@ -1763,7 +1765,7 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 			if (c && c->scene && c->scene->node.enabled && c->mon &&
 				!c->mon->isoverview && VISIBLEON(c, c->mon) &&
 				(!client_is_unmanaged(c) || client_wants_focus(c)))
-				client_focus(c, 1, false);
+				client_focus(c, (FocusOpts){.lift = true});
 
 			if (surface != old_pointer_focus_surface) {
 				mango_seat_pointer_notify_clear_focus(server.seat);

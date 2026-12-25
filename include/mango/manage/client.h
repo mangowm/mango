@@ -110,7 +110,7 @@ struct Client {
 	struct wl_listener set_hints;
 	struct wl_listener set_geometry;
 	struct wl_listener focus_in;
-	bool focus_in_accepted;
+	bool focused_before_map;
 	struct wl_listener commmitx11;
 	struct wlr_scene_buffer *xwl_root_buffer;
 	float xwayland_scale;	 /* X11 coordinate scale relative to logical
@@ -421,7 +421,12 @@ void scene_buffer_apply_opacity(struct wlr_scene_buffer *buffer, int32_t sx,
 								int32_t sy, void *data);
 void client_set_opacity(Client *c, double opacity);
 bool client_stay_focused_blocks(Client *incoming);
-void client_focus(Client *c, int32_t lift, bool sloppy);
+typedef struct FocusOpts {
+	bool lift;
+	bool sloppy;
+	bool focus_in_accepted;
+} FocusOpts;
+void client_focus(Client *c, FocusOpts opts);
 void client_ensure_constraint(Client *c);
 void client_active(Client *c);
 void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
@@ -429,7 +434,8 @@ void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 void client_switch_view(const Arg *arg, bool want_animation);
 void tag_client(const Arg *arg, Client *target_client);
 void show_hide_client(Client *c);
-void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus);
+void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus,
+						FocusOpts focus_opts);
 bool client_set_monitor_adapted(Client *c, Monitor *m, uint32_t newtags,
 								bool focus);
 void client_change_mon(Client *c, Monitor *m);
