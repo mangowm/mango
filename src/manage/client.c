@@ -1371,34 +1371,40 @@ Client *get_next_stack_client(Client *c, bool reverse, bool skip_master) {
 	return NULL;
 }
 
-float *get_border_color(Client *c) {
+bool client_looks_focused(Client *c) {
+	/* The selected monitor follows the cursor during a move, but the window
+	 * stays on its old monitor until it is dropped. */
+	if (server.cursor_mode == CurMove && server.grab_client)
+		return c == server.grab_client;
 
-	if (c->mon != server.selected_monitor) {
+	return server.selected_monitor && c == server.selected_monitor->sel;
+}
+
+float *get_border_color(Client *c) {
+	bool focused = client_looks_focused(c);
+
+	if (c->mon != server.selected_monitor && !focused) {
 		return config.bordercolor;
 	} else if (c->isurgent) {
 		return config.urgentcolor;
-	} else if (c->is_in_scratchpad && server.selected_monitor &&
-			   c == server.selected_monitor->sel) {
-		return config.scratchpadcolor;
-	} else if (c->isglobal && server.selected_monitor &&
-			   c == server.selected_monitor->sel) {
-		return config.globalcolor;
-	} else if (c->isoverlay && server.selected_monitor &&
-			   c == server.selected_monitor->sel) {
-		return config.overlaycolor;
-	} else if (c->ismaximizescreen && server.selected_monitor &&
-			   c == server.selected_monitor->sel) {
-		return config.maximizescreencolor;
-	} else if (server.selected_monitor && c == server.selected_monitor->sel) {
-		return config.focuscolor;
-	} else {
+	} else if (!focused) {
 		return config.bordercolor;
+	} else if (c->is_in_scratchpad) {
+		return config.scratchpadcolor;
+	} else if (c->isglobal) {
+		return config.globalcolor;
+	} else if (c->isoverlay) {
+		return config.overlaycolor;
+	} else if (c->ismaximizescreen) {
+		return config.maximizescreencolor;
+	} else {
+		return config.focuscolor;
 	}
 }
 
 float *get_dim_color(Client *c) {
 
-	if (server.selected_monitor && server.selected_monitor->sel == c) {
+	if (client_looks_focused(c)) {
 		return config.dim_focused_color;
 	} else {
 		return config.dim_unfocused_color;
