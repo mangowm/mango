@@ -4658,6 +4658,55 @@ void client_check_tab_node_visible(Client *c) {
 	}
 }
 
+static void client_raise_transient_children(Client *c) {
+	if (!c || !c->scene || !c->scene->node.parent)
+		return;
+
+#ifdef XWAYLAND
+	if (client_is_x11(c)) {
+		struct wlr_xwayland_surface *surface;
+		wl_list_for_each_reverse(surface, &c->surface.xwayland->children,
+								 parent_link) {
+			Client *child = surface->data;
+			if (!child || !child->scene ||
+				child->scene->node.parent != c->scene->node.parent ||
+				client_get_parent(child) != c)
+				continue;
+
+			struct wlr_surface *child_surface = client_surface(child);
+			if (child_surface && child_surface->mapped) {
+				if (child->group_bar)
+					wlr_scene_node_raise_to_top(&child->group_bar->scene->node);
+				wlr_scene_node_raise_to_top(&child->scene->node);
+				client_raise_transient_children(child);
+			}
+		}
+		return;
+	}
+#endif
+
+	struct wlr_xdg_surface *xdg_surface;
+	wl_list_for_each_reverse(xdg_surface, &c->surface.xdg->client->surfaces,
+							 link) {
+		if (xdg_surface->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL)
+			continue;
+
+		Client *child = xdg_surface->data;
+		if (!child || !child->scene ||
+			child->scene->node.parent != c->scene->node.parent ||
+			client_get_parent(child) != c)
+			continue;
+
+		struct wlr_surface *surface = client_surface(child);
+		if (surface && surface->mapped) {
+			if (child->group_bar)
+				wlr_scene_node_raise_to_top(&child->group_bar->scene->node);
+			wlr_scene_node_raise_to_top(&child->scene->node);
+			client_raise_transient_children(child);
+		}
+	}
+}
+
 void client_raise_group(Client *c) {
 	if (!c || !c->mon)
 		return;
@@ -4670,6 +4719,8 @@ void client_raise_group(Client *c) {
 		wlr_scene_node_raise_to_top(&cur->scene->node);
 		cur = cur->group_next;
 	}
+
+	client_raise_transient_children(c);
 }
 
 void client_reparent_group(Client *c) {
