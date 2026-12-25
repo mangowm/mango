@@ -266,6 +266,23 @@ void client_drag_card_layout(Client *c) {
 	double scale_x = (double)card.width / source.width;
 	double scale_y = (double)card.height / source.height;
 	double effect_scale = fmin(scale_x, scale_y);
+	double surface_scale_x = scale_x;
+	double surface_scale_y = scale_y;
+#ifdef XWAYLAND
+	/*
+	 * With xwayland_ignore_scale, XWayland surface dimensions and source
+	 * coordinates stay in physical pixels while the card geometry above is
+	 * logical. Convert the card-to-source scale before sizing or sampling the
+	 * surface, otherwise only the top-left 1 / xwayland_scale of the window
+	 * fits in the card.
+	 */
+	if (client_is_x11(c)) {
+		float xwayland_scale =
+			c->xwayland_scale > 0.f ? c->xwayland_scale : 1.f;
+		surface_scale_x /= xwayland_scale;
+		surface_scale_y /= xwayland_scale;
+	}
+#endif
 	int32_t border_x = (int32_t)lround(c->bw * scale_x);
 	int32_t border_y = (int32_t)lround(c->bw * scale_y);
 	struct wlr_box content = {
@@ -326,10 +343,12 @@ void client_drag_card_layout(Client *c) {
 		}
 
 		struct wlr_box dest = {
-			.x = content.x + (int32_t)floor((entry->sx - natural_x) * scale_x),
-			.y = content.y + (int32_t)floor((entry->sy - natural_y) * scale_y),
-			.width = MANGO_MAX(1, (int32_t)ceil(surface_w * scale_x)),
-			.height = MANGO_MAX(1, (int32_t)ceil(surface_h * scale_y)),
+			.x = content.x +
+				 (int32_t)floor((entry->sx - natural_x) * surface_scale_x),
+			.y = content.y +
+				 (int32_t)floor((entry->sy - natural_y) * surface_scale_y),
+			.width = MANGO_MAX(1, (int32_t)ceil(surface_w * surface_scale_x)),
+			.height = MANGO_MAX(1, (int32_t)ceil(surface_h * surface_scale_y)),
 		};
 		struct wlr_box card_visible;
 		struct wlr_box visible;
@@ -341,10 +360,10 @@ void client_drag_card_layout(Client *c) {
 		visible = card_visible;
 
 		struct wlr_fbox surface_box = {
-			.x = (visible.x - dest.x) / scale_x,
-			.y = (visible.y - dest.y) / scale_y,
-			.width = visible.width / scale_x,
-			.height = visible.height / scale_y,
+			.x = (visible.x - dest.x) / surface_scale_x,
+			.y = (visible.y - dest.y) / surface_scale_y,
+			.width = visible.width / surface_scale_x,
+			.height = visible.height / surface_scale_y,
 		};
 		struct wlr_fbox source;
 		client_surface_get_source_box(entry->surface, &surface_box, &source);
