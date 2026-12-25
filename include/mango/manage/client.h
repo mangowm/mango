@@ -376,6 +376,7 @@ Client *direction_select(const Arg *arg);
  * only return that client */
 Client *client_focus_top(Monitor *m);
 Client *get_next_stack_client(Client *c, bool reverse, bool skip_master);
+bool client_looks_focused(Client *c);
 float *get_border_color(Client *c);
 float *get_dim_color(Client *c);
 
