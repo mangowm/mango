@@ -1173,7 +1173,7 @@ void pre_calculate_before_arrange(Monitor *m, bool want_animation,
 		}
 
 		if (from_view && m->sel == NULL && c->isglobal && visible) {
-			client_focus(c, 1, false);
+			client_focus(c, (FocusOpts){.lift = true});
 		}
 
 		if (c->isminimized) {
