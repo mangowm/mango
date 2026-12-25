@@ -1610,6 +1610,7 @@ void reset_fixed_rule_properties(Client *c) {
 	c->idleinhibit_when_focus = 0;
 	c->vrr_only_fullscreen = 0;
 	c->force_render = 0;
+	c->max_fps = 0;
 	c->activation_bypass = 0;
 	c->no_blur = 0;
 	c->allow_shortcuts_inhibit = SHORTCUTS_INHIBIT_ENABLE;
@@ -1645,6 +1646,7 @@ void apply_fixed_rule_properties(Client *c, const ConfigWinRule *r) {
 	APPLY_INT_PROP(c, r, idleinhibit_when_focus);
 	APPLY_INT_PROP(c, r, vrr_only_fullscreen);
 	APPLY_INT_PROP(c, r, force_render);
+	APPLY_INT_PROP(c, r, max_fps);
 	APPLY_INT_PROP(c, r, activation_bypass);
 	APPLY_INT_PROP(c, r, no_blur);
 	APPLY_INT_PROP(c, r, allow_shortcuts_inhibit);

@@ -27,6 +27,7 @@
 #include "mango/layout/arrange.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/monitor.h"
+#include "mango/manage/throttle.h"
 #include "wlr/util/box.h"
 #include <fcntl.h>
 #include <getopt.h>
@@ -257,6 +258,7 @@ void cleanup(void) {
 		kill(-server.child_pid, SIGTERM);
 		waitpid(server.child_pid, NULL, 0);
 	}
+	throttle_finish();
 	wlr_xcursor_manager_destroy(server.cursor_manager);
 
 	keyboard_group_destroy(&server.keyboard_group->destroy, NULL);
@@ -619,6 +621,7 @@ void setup(void) {
 	 * without compositor approval, see the setsel() function. */
 	server.compositor =
 		wlr_compositor_create(server.display, 6, server.renderer);
+	throttle_init();
 	wlr_export_dmabuf_manager_v1_create(server.display);
 	wlr_screencopy_manager_v1_create(server.display);
 	wlr_ext_output_image_capture_source_manager_v1_create(server.display, 1);

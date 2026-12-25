@@ -1611,6 +1611,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->idleinhibit_when_focus = -1;
 		rule->vrr_only_fullscreen = -1;
 		rule->force_render = -1;
+		rule->max_fps = -1;
 		rule->activation_bypass = -1;
 		rule->isterm = -1;
 		rule->allow_csd = -1;
@@ -1732,6 +1733,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 					rule->idleinhibit_when_focus = atoi(val);
 				} else if (strcmp(key, "vrr_only_fullscreen") == 0) {
 					rule->vrr_only_fullscreen = atoi(val);
+				} else if (strcmp(key, "max_fps") == 0) {
+					rule->max_fps = atoi(val);
 				} else if (strcmp(key, "force_render") == 0) {
 					rule->force_render = atoi(val);
 				} else if (strcmp(key, "activation_bypass") == 0) {
