@@ -106,6 +106,19 @@ const char *ipc_get_layout_str(void) {
 	snprintf(layout, sizeof(layout), "%s", name ? name : "");
 	return layout;
 }
+
+static cJSON *build_modifiers_json(void) {
+	uint32_t mods = CLEANMASK(keyboard_hard_modifiers());
+	cJSON *json = cJSON_CreateObject();
+	cJSON *modifiers = cJSON_CreateObject();
+	cJSON_AddBoolToObject(modifiers, "super", (mods & WLR_MODIFIER_LOGO) != 0);
+	cJSON_AddBoolToObject(modifiers, "ctrl", (mods & WLR_MODIFIER_CTRL) != 0);
+	cJSON_AddBoolToObject(modifiers, "alt", (mods & WLR_MODIFIER_ALT) != 0);
+	cJSON_AddBoolToObject(modifiers, "shift", (mods & WLR_MODIFIER_SHIFT) != 0);
+	cJSON_AddItemToObject(json, "modifiers", modifiers);
+	return json;
+}
+
 cJSON *build_tags_json(Monitor *m) {
 	cJSON *tags_array = cJSON_CreateArray();
 	Client *c = NULL;
@@ -483,6 +496,9 @@ void handle_print_status(struct wl_listener *listener, void *data) {
 	if (type & IPC_WATCH_KB_LAYOUT) {
 		ipc_notify_kb_layout();
 	}
+	if (type & IPC_WATCH_MODIFIERS) {
+		ipc_notify_modifiers();
+	}
 	if (type & IPC_WATCH_FOCUSING_CLIENT) {
 		ipc_notify_focusing_client();
 	}
@@ -710,6 +726,8 @@ void handle_command(int client_fd, const char *cmd_raw) {
 	} else if (strcmp(cmd, "get keyboardlayout") == 0) {
 		resp = cJSON_CreateObject();
 		cJSON_AddStringToObject(resp, "layout", ipc_get_layout_str());
+	} else if (strcmp(cmd, "get modifiers") == 0) {
+		resp = build_modifiers_json();
 	} else if (strcmp(cmd, "get last_open_surface") == 0 ||
 			   strncmp(cmd, "get last_open_surface ", 22) == 0) {
 		Monitor *m;
@@ -1029,6 +1047,8 @@ bool handle_watch_command(int fd, const char *cmd,
 		type = IPC_WATCH_KEYMODE;
 	} else if (strcmp(cmd, "watch keyboardlayout") == 0) {
 		type = IPC_WATCH_KB_LAYOUT;
+	} else if (strcmp(cmd, "watch modifiers") == 0) {
+		type = IPC_WATCH_MODIFIERS;
 	} else if (strcmp(cmd, "watch last_open_surface") == 0 ||
 			   strncmp(cmd, "watch last_open_surface ", 24) == 0) {
 		type = IPC_WATCH_LAST_OPEN_SURFACE;
@@ -1147,6 +1167,10 @@ bool handle_watch_command(int fd, const char *cmd,
 	case IPC_WATCH_KB_LAYOUT: {
 		json = cJSON_CreateObject();
 		cJSON_AddStringToObject(json, "layout", ipc_get_layout_str());
+		break;
+	}
+	case IPC_WATCH_MODIFIERS: {
+		json = build_modifiers_json();
 		break;
 	}
 	default:
@@ -1353,6 +1377,39 @@ void ipc_notify_kb_layout(void) {
 			if (!json_str) {
 				cJSON *json = cJSON_CreateObject();
 				cJSON_AddStringToObject(json, "layout", ipc_get_layout_str());
+				char *raw = cJSON_PrintUnformatted(json);
+				cJSON_Delete(json);
+				if (!raw)
+					return;
+				len = strlen(raw);
+				json_str = malloc(len + 2);
+				snprintf(json_str, len + 2, "%s\n", raw);
+				free(raw);
+			}
+			if (send(wc->fd, json_str, len + 1, 0) < 0)
+				ipc_remove_watch_client(wc);
+		}
+	}
+	if (json_str)
+		free(json_str);
+}
+
+void ipc_notify_modifiers(void) {
+	static uint32_t last_mods;
+	static bool have_last;
+	uint32_t mods = CLEANMASK(keyboard_hard_modifiers());
+	if (have_last && mods == last_mods)
+		return;
+	last_mods = mods;
+	have_last = true;
+
+	char *json_str = NULL;
+	size_t len = 0;
+	struct ipc_watch_client *wc, *tmp;
+	wl_list_for_each_safe(wc, tmp, &ipc_watch_clients, link) {
+		if (wc->type == IPC_WATCH_MODIFIERS) {
+			if (!json_str) {
+				cJSON *json = build_modifiers_json();
 				char *raw = cJSON_PrintUnformatted(json);
 				cJSON_Delete(json);
 				if (!raw)

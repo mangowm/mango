@@ -27,6 +27,7 @@ description: Control mangowm programmatically using mmsg.
 | `get cursorpos` | Returns the global pointer position (`x`, `y`) and the monitor under it. |
 | `get keymode` | Returns the current active keyboard mode (e.g., normal, insert). |
 | `get keyboardlayout` | Returns the active XKB layout (abbreviated). |
+| `get modifiers` | Returns the current modifier state (`super`, `ctrl`, `alt`, `shift`). |
 | `get monitor <name>` | Returns full JSON details for a specific monitor. |
 | `get focusing-client` | Returns full JSON details for the client currently in focus. |
 | `get client <id>` | Returns full JSON details for a client with the given ID. |
@@ -62,6 +63,7 @@ Subscribes the client to real-time updates. When the state changes, the server p
 * `watch all-devices` — streams the last input device (`name`, `type`) that triggered an event
 * `watch keymode`
 * `watch keyboardlayout`
+* `watch modifiers` — streams `super`, `ctrl`, `alt` and `shift` state changes
 * `watch last_open_surface [<mon_name>]`
 
 *Example:*
