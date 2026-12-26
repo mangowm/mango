@@ -244,11 +244,6 @@ static bool gesture_func_is_workspace_overview(FuncType func) {
 		   func == enter_workspace_overview || func == leave_workspace_overview;
 }
 
-static bool swipe_func_is_overview(FuncType func) {
-	return func == toggle_overview || func == enter_overview ||
-		   func == leave_overview || gesture_func_is_workspace_overview(func);
-}
-
 static bool gesture_workspace_overview_active(Monitor *m) {
 	return m && (m->is_ws_overview || m->workspace_overview);
 }
@@ -903,6 +898,9 @@ static bool swipe_drive_update(uint32_t fingers, uint32_t time) {
 		return true;
 	}
 
+	if (delta > swipe_drive.max_delta)
+		swipe_drive.max_delta = delta;
+
 	if (swipe_drive.workspace_overview) {
 		double p = delta / distance;
 		if (p < 0.0)
@@ -919,8 +917,6 @@ static bool swipe_drive_update(uint32_t fingers, uint32_t time) {
 		return true;
 	}
 
-	if (delta > swipe_drive.max_delta)
-		swipe_drive.max_delta = delta;
 	if (p < 0.0)
 		p = 0.0;
 	if (p > 1.0)
@@ -1020,9 +1016,8 @@ static void swipe_drive_end(void) {
 			delta >= swipe_drive.max_delta - SWIPE_LOCK_DISTANCE &&
 			(swipe_drive.avg_speed >= config.gesture_swipe_min_speed_to_force ||
 			 dur <= SWIPE_FLICK_MAX_MS);
-		bool commit = swipe_func_is_overview(swipe_drive.func) ||
-					  delta >= distance * config.gesture_swipe_cancel_ratio ||
-					  flick;
+		bool commit =
+			delta >= distance * config.gesture_swipe_cancel_ratio || flick;
 
 		gesture_drive_unfreeze();
 
