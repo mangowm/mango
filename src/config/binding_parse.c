@@ -530,6 +530,9 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	} else if (strcmp(func_name, "focusdir") == 0) {
 		func = focus_direction;
 		(*arg).i = parse_direction(arg_value);
+	} else if (strcmp(func_name, "focustree") == 0) {
+		func = focus_tree;
+		(*arg).i = parse_circle_direction(arg_value);
 	} else if (strcmp(func_name, "focus_window_or_workspace") == 0) {
 		func = focus_window_or_workspace;
 		(*arg).i = parse_direction(arg_value);
@@ -556,6 +559,9 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).i = parse_direction(arg_value);
 	} else if (strcmp(func_name, "exchange_stack_client") == 0) {
 		func = exchange_stack_client;
+		(*arg).i = parse_circle_direction(arg_value);
+	} else if (strcmp(func_name, "exchange_tree_client") == 0) {
+		func = exchange_tree_client;
 		(*arg).i = parse_circle_direction(arg_value);
 	} else if (strcmp(func_name, "toggleglobal") == 0) {
 		func = toggle_global;

@@ -1371,6 +1371,77 @@ Client *get_next_stack_client(Client *c, bool reverse, bool skip_master) {
 	return NULL;
 }
 
+static bool tree_cycle_eligible(Client *c, Monitor *m, bool tiled_only) {
+	return VISIBLEON(c, m) && !c->iskilling && !c->isunglobal &&
+		   client_surface(c)->mapped &&
+		   client_get_focus_mode(c) != CLIENT_FOCUS_NEVER &&
+		   (!tiled_only || ISTILED(c));
+}
+
+static bool client_in_array(Client *c, Client **arr, int32_t n) {
+	for (int32_t i = 0; i < n; i++)
+		if (arr[i] == c)
+			return true;
+	return false;
+}
+
+Client *get_next_tree_client(Client *sel, bool reverse, bool tiled_only) {
+	Monitor *m = sel ? sel->mon : server.selected_monitor;
+	if (!m)
+		return NULL;
+
+	uint32_t tag = get_mon_curtag(m);
+	if (m->pertag->ltidxs[tag]->id != DWINDLE)
+		return get_next_stack_client(sel, reverse, false);
+
+	int32_t total_clients = 0;
+	Client *c;
+	wl_list_for_each(c, &server.clients, link) total_clients++;
+	if (total_clients == 0)
+		return NULL;
+
+	Client **ring = calloc(total_clients, sizeof(*ring));
+	DwindleNode **leaves = calloc(total_clients, sizeof(*leaves));
+	Client *result = NULL;
+	if (!ring || !leaves)
+		goto out;
+
+	/* Tiled windows first, in split tree order. */
+	int32_t n = 0;
+	int32_t leaf_count = dwindle_collect_leaves(m->pertag->dwindle_root[tag],
+												leaves, 0, total_clients);
+	for (int32_t i = 0; i < leaf_count; i++) {
+		c = leaves[i]->client;
+		if (tree_cycle_eligible(c, m, tiled_only) &&
+			!client_in_array(c, ring, n))
+			ring[n++] = c;
+	}
+
+	/* Then everything outside the tree: floating or not yet inserted. */
+	wl_list_for_each(c, &server.clients, link) {
+		if (tree_cycle_eligible(c, m, tiled_only) &&
+			!client_in_array(c, ring, n))
+			ring[n++] = c;
+	}
+
+	if (n == 0)
+		goto out;
+
+	int32_t idx = 0;
+	while (idx < n && ring[idx] != sel)
+		idx++;
+
+	if (idx == n)
+		result = reverse ? ring[n - 1] : ring[0];
+	else if (n > 1)
+		result = ring[(idx + (reverse ? n - 1 : 1)) % n];
+
+out:
+	free(ring);
+	free(leaves);
+	return result;
+}
+
 float *get_border_color(Client *c) {
 
 	if (c->mon != server.selected_monitor) {

@@ -376,6 +376,11 @@ Client *direction_select(const Arg *arg);
  * only return that client */
 Client *client_focus_top(Monitor *m);
 Client *get_next_stack_client(Client *c, bool reverse, bool skip_master);
+/* Steps through the dwindle split tree's leaves in order, then through the
+ * remaining visible windows (e.g. floating), wrapping around. With tiled_only,
+ * windows that are not tiled are skipped. Outside the dwindle layout it behaves
+ * like get_next_stack_client(). */
+Client *get_next_tree_client(Client *sel, bool reverse, bool tiled_only);
 float *get_border_color(Client *c);
 float *get_dim_color(Client *c);
 

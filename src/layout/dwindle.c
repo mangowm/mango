@@ -36,6 +36,26 @@ DwindleNode *dwindle_first_leaf(DwindleNode *node) {
 	return node;
 }
 
+DwindleNode *dwindle_last_leaf(DwindleNode *node) {
+	if (!node)
+		return NULL;
+	while (node->is_split)
+		node = node->second;
+	return node;
+}
+
+int32_t dwindle_collect_leaves(DwindleNode *node, DwindleNode **out,
+							   int32_t count, int32_t cap) {
+	if (!node || count >= cap)
+		return count;
+	if (!node->is_split) {
+		out[count++] = node;
+		return count;
+	}
+	count = dwindle_collect_leaves(node->first, out, count, cap);
+	return dwindle_collect_leaves(node->second, out, count, cap);
+}
+
 void dwindle_free_tree(DwindleNode *node) {
 	if (!node)
 		return;
