@@ -145,6 +145,54 @@ void keyboard_create(struct wlr_keyboard *keyboard) {
 	wlr_keyboard_group_add_keyboard(server.keyboard_group->wlr_group, keyboard);
 }
 
+struct AppliedKeyboardRules {
+	bool valid;
+	char rules[128];
+	char model[128];
+	char layout[128];
+	char variant[128];
+	char options[128];
+};
+
+static struct AppliedKeyboardRules applied_keyboard_rules;
+
+static const char *keyboard_rule_value(const char *value) {
+	return value ? value : "";
+}
+
+static bool keyboard_rules_match_applied(void) {
+	if (!applied_keyboard_rules.valid)
+		return false;
+
+	return strcmp(applied_keyboard_rules.rules,
+				  keyboard_rule_value(config.xkb_rules.rules)) == 0 &&
+		   strcmp(applied_keyboard_rules.model,
+				  keyboard_rule_value(config.xkb_rules.model)) == 0 &&
+		   strcmp(applied_keyboard_rules.layout,
+				  keyboard_rule_value(config.xkb_rules.layout)) == 0 &&
+		   strcmp(applied_keyboard_rules.variant,
+				  keyboard_rule_value(config.xkb_rules.variant)) == 0 &&
+		   strcmp(applied_keyboard_rules.options,
+				  keyboard_rule_value(config.xkb_rules.options)) == 0;
+}
+
+static void keyboard_rules_record_applied(void) {
+	snprintf(applied_keyboard_rules.rules, sizeof(applied_keyboard_rules.rules),
+			 "%s", keyboard_rule_value(config.xkb_rules.rules));
+	snprintf(applied_keyboard_rules.model, sizeof(applied_keyboard_rules.model),
+			 "%s", keyboard_rule_value(config.xkb_rules.model));
+	snprintf(applied_keyboard_rules.layout,
+			 sizeof(applied_keyboard_rules.layout), "%s",
+			 keyboard_rule_value(config.xkb_rules.layout));
+	snprintf(applied_keyboard_rules.variant,
+			 sizeof(applied_keyboard_rules.variant), "%s",
+			 keyboard_rule_value(config.xkb_rules.variant));
+	snprintf(applied_keyboard_rules.options,
+			 sizeof(applied_keyboard_rules.options), "%s",
+			 keyboard_rule_value(config.xkb_rules.options));
+	applied_keyboard_rules.valid = true;
+}
+
 bool device_rule_has_keyboard_settings(ConfigDeviceRule *rule) {
 	return rule &&
 		   (rule->repeat_rate != -1 || rule->repeat_delay != -1 ||
@@ -321,7 +369,7 @@ void handle_keyboard_shortcuts_inhibit_new_inhibitor(
 
 #ifdef XWAYLAND
 int32_t keyboard_sync_keymap(void *data) {
-	reset_keyboard_layout();
+	reset_keyboard_layout(true);
 	// we only need to sync keymap once
 	mango_error(true, WLR_INFO, "timer to synckeymap done");
 	wl_event_source_timer_update(server.sync_keymap, 0);
@@ -465,6 +513,9 @@ KeyboardGroup *keyboard_group_create(void) {
 	KeyboardGroup *group = ecalloc(1, sizeof(*group));
 	struct xkb_context *context;
 	struct xkb_keymap *keymap;
+	bool using_fallback_keymap = false;
+
+	applied_keyboard_rules = (struct AppliedKeyboardRules){0};
 
 	group->wlr_group = wlr_keyboard_group_create();
 	group->wlr_group->data = group;
@@ -479,6 +530,7 @@ KeyboardGroup *keyboard_group_create(void) {
 	keymap = xkb_keymap_new_from_names(context, &config.xkb_rules,
 									   XKB_KEYMAP_COMPILE_NO_FLAGS);
 	if (!keymap) {
+		using_fallback_keymap = true;
 		mango_error(false, WLR_ERROR,
 					"Failed to compile keymap (layout=\"%s\" variant=\"%s\" "
 					"options=\"%s\"), falling back to the default layout",
@@ -492,6 +544,8 @@ KeyboardGroup *keyboard_group_create(void) {
 	}
 
 	wlr_keyboard_set_keymap(group->keyboard, keymap);
+	if (!using_fallback_keymap)
+		keyboard_rules_record_applied();
 
 	if (config.numlockon) {
 		xkb_mod_index_t mod_index =
@@ -546,6 +600,7 @@ void keyboard_group_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&group->destroy.link);
 	wlr_keyboard_group_destroy(group->wlr_group);
 	server.keyboard_group = NULL;
+	applied_keyboard_rules = (struct AppliedKeyboardRules){0};
 	free(group);
 }
 
@@ -910,7 +965,7 @@ void handle_keyboard_modifiers(struct wl_listener *listener, void *data) {
 	}
 }
 
-void reset_keyboard_layout(void) {
+void reset_keyboard_layout(bool force) {
 	if (!server.keyboard_group || !server.keyboard_group->wlr_group ||
 		!server.seat) {
 		mango_error(true, WLR_ERROR, "Invalid keyboard group or seat");
@@ -922,6 +977,9 @@ void reset_keyboard_layout(void) {
 		mango_error(true, WLR_ERROR, "Invalid keyboard or keymap");
 		return;
 	}
+
+	if (!force && keyboard_rules_match_applied())
+		return;
 
 	// Get current layout
 	xkb_layout_index_t current = xkb_state_serialize_layout(
@@ -995,6 +1053,8 @@ void reset_keyboard_layout(void) {
 									  current);
 		tkb->modifiers.group = current;
 	}
+
+	keyboard_rules_record_applied();
 
 	// Cleanup
 	xkb_keymap_unref(new_keymap);
