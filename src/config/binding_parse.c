@@ -18,42 +18,113 @@
 #include <wlr/types/wlr_keyboard.h>
 
 static struct xkb_keymap *reference_keymap_instance = NULL;
+static struct xkb_keymap *configured_keymap_instance = NULL;
+static struct xkb_context *config_keymap_context = NULL;
+
+struct CachedBindingRules {
+	bool valid;
+	char rules[128];
+	char model[128];
+	char layout[128];
+	char variant[128];
+	char options[128];
+};
+
+static struct CachedBindingRules cached_binding_rules;
+
+static const char *binding_rule_value(const char *value) {
+	return value ? value : "";
+}
+
+static bool binding_rules_match_cached(const Config *config) {
+	if (!cached_binding_rules.valid)
+		return false;
+
+	return strcmp(cached_binding_rules.rules,
+				  binding_rule_value(config->xkb_rules.rules)) == 0 &&
+		   strcmp(cached_binding_rules.model,
+				  binding_rule_value(config->xkb_rules.model)) == 0 &&
+		   strcmp(cached_binding_rules.layout,
+				  binding_rule_value(config->xkb_rules.layout)) == 0 &&
+		   strcmp(cached_binding_rules.variant,
+				  binding_rule_value(config->xkb_rules.variant)) == 0 &&
+		   strcmp(cached_binding_rules.options,
+				  binding_rule_value(config->xkb_rules.options)) == 0;
+}
+
+static void binding_rules_record_cached(const Config *config) {
+	snprintf(cached_binding_rules.rules, sizeof(cached_binding_rules.rules),
+			 "%s", binding_rule_value(config->xkb_rules.rules));
+	snprintf(cached_binding_rules.model, sizeof(cached_binding_rules.model),
+			 "%s", binding_rule_value(config->xkb_rules.model));
+	snprintf(cached_binding_rules.layout, sizeof(cached_binding_rules.layout),
+			 "%s", binding_rule_value(config->xkb_rules.layout));
+	snprintf(cached_binding_rules.variant, sizeof(cached_binding_rules.variant),
+			 "%s", binding_rule_value(config->xkb_rules.variant));
+	snprintf(cached_binding_rules.options, sizeof(cached_binding_rules.options),
+			 "%s", binding_rule_value(config->xkb_rules.options));
+	cached_binding_rules.valid = true;
+}
 
 static struct xkb_keymap *reference_keymap(void) {
-	if (reference_keymap_instance == NULL && config.ctx != NULL) {
+	if (reference_keymap_instance == NULL && config_keymap_context != NULL) {
 		reference_keymap_instance = xkb_keymap_new_from_names(
-			config.ctx, &xkb_fallback_rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+			config_keymap_context, &xkb_fallback_rules,
+			XKB_KEYMAP_COMPILE_NO_FLAGS);
 	}
 
 	return reference_keymap_instance;
 }
 
 void cleanup_config_keymap(void) {
-	if (config.keymap != NULL) {
-		xkb_keymap_unref(config.keymap);
-		config.keymap = NULL;
+	config.keymap = NULL;
+	config.ctx = NULL;
+
+	if (configured_keymap_instance != NULL) {
+		xkb_keymap_unref(configured_keymap_instance);
+		configured_keymap_instance = NULL;
 	}
 	if (reference_keymap_instance != NULL) {
 		xkb_keymap_unref(reference_keymap_instance);
 		reference_keymap_instance = NULL;
 	}
-	if (config.ctx != NULL) {
-		xkb_context_unref(config.ctx);
-		config.ctx = NULL;
+	if (config_keymap_context != NULL) {
+		xkb_context_unref(config_keymap_context);
+		config_keymap_context = NULL;
 	}
+	cached_binding_rules = (struct CachedBindingRules){0};
 }
 
 void create_config_keymap(void) {
 	// Initializes the xkb context and keymap.
 
-	if (config.ctx == NULL) {
-		config.ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	if (config_keymap_context == NULL) {
+		config_keymap_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	}
 
-	if (config.keymap == NULL) {
-		config.keymap = xkb_keymap_new_from_names(
-			config.ctx, &xkb_fallback_rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	}
+	struct xkb_keymap *reference = reference_keymap();
+	config.ctx = config_keymap_context;
+	config.keymap = reference;
+}
+
+struct xkb_keymap *config_keymap_for_rules(Config *config) {
+	if (config_keymap_context == NULL)
+		return NULL;
+
+	if (configured_keymap_instance != NULL &&
+		binding_rules_match_cached(config))
+		return configured_keymap_instance;
+
+	struct xkb_keymap *keymap = xkb_keymap_new_from_names(
+		config_keymap_context, &config->xkb_rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	if (keymap == NULL)
+		return NULL;
+
+	if (configured_keymap_instance != NULL)
+		xkb_keymap_unref(configured_keymap_instance);
+	configured_keymap_instance = keymap;
+	binding_rules_record_cached(config);
+	return configured_keymap_instance;
 }
 
 // Parses the bind combination string.

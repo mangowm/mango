@@ -171,7 +171,7 @@ void reapply_tagrule(void) {
 
 void reset_option(void) {
 	pointer_cursor_activity();
-	reset_keyboard_layout();
+	reset_keyboard_layout(false);
 	set_env_without_display();
 	set_env_display();
 	run_exec();
@@ -273,6 +273,21 @@ void reapply_monitor_rules(void) {
 	handle_output_layout_change(NULL, NULL);
 }
 
+static bool cursor_manager_matches_config(void) {
+	if (!server.cursor_manager)
+		return false;
+
+	const char *applied_theme = server.cursor_manager->name;
+	const char *wanted_theme = config.cursor_theme;
+	if (!applied_theme || applied_theme[0] == '\0')
+		applied_theme = "default";
+	if (!wanted_theme || wanted_theme[0] == '\0')
+		wanted_theme = "default";
+
+	return server.cursor_manager->size == config.cursor_size &&
+		   strcmp(applied_theme, wanted_theme) == 0;
+}
+
 void reapply_cursor_style(void) {
 	if (server.hide_cursor_source) {
 		wl_event_source_timer_update(server.hide_cursor_source, 0);
@@ -280,19 +295,24 @@ void reapply_cursor_style(void) {
 		server.hide_cursor_source = NULL;
 	}
 
-	wlr_cursor_unset_image(server.cursor);
+	bool recreate_manager = !cursor_manager_matches_config();
+	if (recreate_manager) {
+		wlr_cursor_unset_image(server.cursor);
 
-	wlr_cursor_set_surface(server.cursor, NULL, 0, 0);
+		wlr_cursor_set_surface(server.cursor, NULL, 0, 0);
 
-	if (server.cursor_manager) {
-		wlr_xcursor_manager_destroy(server.cursor_manager);
-		server.cursor_manager = NULL;
+		if (server.cursor_manager) {
+			wlr_xcursor_manager_destroy(server.cursor_manager);
+			server.cursor_manager = NULL;
+		}
 	}
 
 	set_xcursor_env();
 
-	server.cursor_manager =
-		wlr_xcursor_manager_create(config.cursor_theme, config.cursor_size);
+	if (recreate_manager) {
+		server.cursor_manager =
+			wlr_xcursor_manager_create(config.cursor_theme, config.cursor_size);
+	}
 
 	Monitor *m = NULL;
 	wl_list_for_each(m, &server.monitors, link) {

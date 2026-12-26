@@ -269,6 +269,7 @@ void cleanup(void) {
 	   destroyed) to avoid destroying them with an invalid scene output. */
 	wlr_scene_node_destroy(&server.scene->tree.node);
 
+	cleanup_config_keymap();
 	mango_text_global_finish();
 }
 

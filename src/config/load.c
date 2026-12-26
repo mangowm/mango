@@ -259,25 +259,13 @@ static void resolve_keybinding_layout(struct xkb_keymap *keymap,
 }
 
 static void resolve_bindings_to_configured_layouts(Config *config) {
-	if (config->keymap != NULL) {
-		xkb_keymap_unref(config->keymap);
-		config->keymap = NULL;
-	}
-
-	if (config->ctx != NULL) {
-		config->keymap = xkb_keymap_new_from_names(
-			config->ctx, &config->xkb_rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	}
-
-	if (config->keymap == NULL) {
+	struct xkb_keymap *configured_keymap = config_keymap_for_rules(config);
+	if (configured_keymap != NULL) {
+		config->keymap = configured_keymap;
+	} else {
 		mango_error(false, WLR_ERROR,
 					"Invalid xkb_rules_* layout; key names are resolved with "
 					"the us layout\n");
-
-		if (config->ctx != NULL) {
-			config->keymap = xkb_keymap_new_from_names(
-				config->ctx, &xkb_fallback_rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-		}
 	}
 
 	for (int32_t i = 0; i < config->key_bindings_count; i++) {
