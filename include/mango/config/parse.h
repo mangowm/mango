@@ -743,6 +743,8 @@ void reapply_monitor_rules(void);
 
 void set_xcursor_env();
 
+void get_xcursor_style(const char **theme, uint32_t *size);
+
 void reapply_cursor_style(void);
 
 void reapply_rootbg(void);
