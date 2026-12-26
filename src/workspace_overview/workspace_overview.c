@@ -375,7 +375,8 @@ void wsov_update_root_geometry(Monitor *m) {
 								   m->m.height);
 	if (wsov.background) {
 		wlr_scene_rect_set_size(wsov.background, m->m.width, m->m.height);
-		const float *color = wsov.background_effects
+		const float *color = wsov.background_effects ||
+									 config.workspace_overview_place_within_backdrop
 								 ? (float[4]){0.0f, 0.0f, 0.0f, 0.0f}
 								 : config.rootcolor;
 		wlr_scene_rect_set_color(wsov.background, color);
