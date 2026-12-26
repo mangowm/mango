@@ -273,9 +273,9 @@ static bool client_is_transient_descendant(Client *client, Client *ancestor) {
 	if (client->surface.xwayland->parent == ancestor->surface.xwayland)
 		return true;
 
-	for (size_t depth = 0; depth < 4; depth++) {
-		Client *parent = client_get_parent(client);
-		if (!parent || parent == client)
+	Client *parent;
+	while ((parent = client_get_parent(client))) {
+		if (parent == client)
 			return false;
 		if (parent == ancestor)
 			return true;
@@ -4493,6 +4493,10 @@ void client_add_jump_label_node(Client *c) {
 // scene layer a client belongs to; only clients actually tagged with tag 0
 // belong to the special layers
 uint32_t client_target_layer(Client *c) {
+	Client *parent = client_get_parent(c);
+	if (parent)
+		return client_target_layer(parent);
+
 	bool special_overlay = (c->tags & TAG0_MASK);
 
 	if (c->isoverlay)
@@ -4727,6 +4731,10 @@ void client_raise_group(Client *c) {
 void client_reparent_group(Client *c) {
 	if (!c || !c->mon)
 		return;
+
+	Client *parent = client_get_parent(c);
+	if (parent && parent != c && parent->scene)
+		client_reparent_group(parent);
 
 	int32_t layer = client_target_layer(c);
 
