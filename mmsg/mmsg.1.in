@@ -31,6 +31,9 @@ Return current keymode.
 \fBget keyboardlayout\fR
 Return current keyboard layout.
 .TP
+\fBget modifiers\fR
+Return current modifier state (\fBsuper\fR, \fBctrl\fR, \fBalt\fR, \fBshift\fR).
+.TP
 \fBget last_open_surface\fR [\fImonitor\fR]
 Return the last open surface (application) for the given monitor.
 If \fImonitor\fR is omitted the focused monitor is used.
@@ -118,6 +121,9 @@ Stream keymode changes.
 .TP
 \fBwatch keyboardlayout\fR
 Stream keyboard layout changes.
+.TP
+\fBwatch modifiers\fR
+Stream modifier state changes.
 .TP
 \fBwatch last_open_surface\fR [\fImonitor\fR]
 Stream last open surface changes for a specific monitor (or the focused one).
