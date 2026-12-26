@@ -223,7 +223,7 @@ static bool client_no_radius_active(const Client *c) {
 	if (!c || !c->mon)
 		return false;
 
-	if (c->isfullscreen ||
+	if (c->no_radius || c->isfullscreen ||
 		(config.no_radius_when_single && c->mon->visible_tiling_clients == 1))
 		return true;
 
