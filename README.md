@@ -91,7 +91,7 @@ Join us on **[Discord](https://discord.gg/CPjbDxesh5)**
 - [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) — Wayland protocol implementation
 - [dwl](https://codeberg.org/dwl/dwl) — the foundation Mango builds on
 - [scenefx](https://github.com/wlrfx/scenefx) — window effects library
-- [owl](https://github.com/dqrk0jeste/owl) — animation groundwork
+- [mwc](https://github.com/nikoloc/mwc) — animation groundwork
 - [sway](https://github.com/swaywm/sway) — protocol reference
 
 ## Sponsor
