@@ -1356,7 +1356,7 @@ Client *get_next_stack_client(Client *c, bool reverse, bool skip_master) {
 
 float *get_border_color(Client *c) {
 
-	if (c->mon != server.selected_monitor) {
+	if (c->mon != server.selected_monitor && c != server.grab_client) {
 		return config.bordercolor;
 	} else if (c->isurgent) {
 		return config.urgentcolor;
@@ -1372,7 +1372,7 @@ float *get_border_color(Client *c) {
 	} else if (c->ismaximizescreen && server.selected_monitor &&
 			   c == server.selected_monitor->sel) {
 		return config.maximizescreencolor;
-	} else if (server.selected_monitor && c == server.selected_monitor->sel) {
+	} else if ((server.selected_monitor && c == server.selected_monitor->sel) || c == server.grab_client) {
 		return config.focuscolor;
 	} else {
 		return config.bordercolor;
