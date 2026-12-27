@@ -711,6 +711,10 @@ bool client_drag_finish_on_group(Client *c, double x, double y) {
 		server.drop_client = NULL;
 	}
 	client_group_join(c, target);
+	if (c->isfloating && c->mon && !c->mon->isoverview &&
+		!workspace_overview_is_active_on(c->mon)) {
+		resize(c, c->geom, (ResizeOpts){.interact = 0});
+	}
 	mango_seat_pointer_clear_focus(server.seat);
 	return true;
 }
