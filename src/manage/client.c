@@ -177,7 +177,9 @@ void client_activate_surface(struct wlr_surface *s, int32_t activated) {
 		return;
 	}
 #endif
-	if ((toplevel = wlr_xdg_toplevel_try_from_wlr_surface(s)))
+	/* Unmapped xdg surfaces are reset; configuring one asserts in wlroots */
+	if ((toplevel = wlr_xdg_toplevel_try_from_wlr_surface(s)) &&
+		toplevel->base->initialized)
 		wlr_xdg_toplevel_set_activated(toplevel, activated);
 }
 
@@ -2783,6 +2785,11 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 
 		if (nextfocus) {
 			client_focus(nextfocus, (FocusOpts){.lift = true});
+		} else if (client_surface(c) ==
+				   server.seat->keyboard_state.focused_surface) {
+			/* Nothing else to focus: don't leave keyboard focus on the
+			 * unmapped surface (apps that hide to tray keep it alive). */
+			wlr_seat_keyboard_notify_clear_focus(server.seat);
 		}
 
 		if (!nextfocus && server.selected_monitor->isoverview) {
