@@ -1403,6 +1403,7 @@ Layout layouts[] = {
 	{"K", deck, "deck", DECK},						 // Card layout
 	{"CT", center_tile, "center_tile", CENTER_TILE}, // Centered layout
 	{"RT", right_tile, "right_tile", RIGHT_TILE},	 // Right layout
+	{"RD", right_deck, "right_deck", RIGHT_DECK},	 // Right deck layout
 	{"VS", vertical_scroller, "vertical_scroller",
 	 VERTICAL_SCROLLER}, // Vertical scroll layout
 	{"VT", vertical_tile, "vertical_tile",

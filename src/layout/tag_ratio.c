@@ -30,6 +30,7 @@ bool layout_uses_tag_ratios(const Layout *layout) {
 	case DECK:
 	case CENTER_TILE:
 	case RIGHT_TILE:
+	case RIGHT_DECK:
 	case VERTICAL_TILE:
 	case VERTICAL_GRID:
 	case VERTICAL_DECK:
