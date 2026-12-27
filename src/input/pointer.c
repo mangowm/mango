@@ -1233,10 +1233,9 @@ void pointer_end_grab_client(bool follow_pointer) {
 		gc->float_geom = gc->drag_tile_float_backup_geom;
 	} else if (!border_resize || moved) {
 		apply_window_snap(gc);
-		commit_geometry =
-			gc->isfloating && gc->mon && !gc->mon->isoverview &&
-			!workspace_overview_is_active_on(gc->mon) &&
-			(move_grab || config.enable_floating_snap);
+		commit_geometry = gc->isfloating && gc->mon && !gc->mon->isoverview &&
+						  !workspace_overview_is_active_on(gc->mon) &&
+						  (move_grab || config.enable_floating_snap);
 	}
 	gc->drag_to_tile = false;
 	if (commit_geometry)
