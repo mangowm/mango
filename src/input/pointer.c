@@ -1180,6 +1180,7 @@ void pointer_end_grab_client(bool follow_pointer) {
 	bool move_grab = server.cursor_mode == CurMove;
 	bool moved;
 	bool border_resize;
+	bool commit_geometry = false;
 
 	if (!gc || server.session_locked || server.cursor_mode == CurNormal ||
 		server.cursor_mode == CurPressed)
@@ -1232,8 +1233,14 @@ void pointer_end_grab_client(bool follow_pointer) {
 		gc->float_geom = gc->drag_tile_float_backup_geom;
 	} else if (!border_resize || moved) {
 		apply_window_snap(gc);
+		commit_geometry =
+			gc->isfloating && gc->mon && !gc->mon->isoverview &&
+			!workspace_overview_is_active_on(gc->mon) &&
+			(move_grab || config.enable_floating_snap);
 	}
 	gc->drag_to_tile = false;
+	if (commit_geometry)
+		resize(gc, gc->geom, (ResizeOpts){.interact = 0});
 	if (server.drop_client) {
 		server.drop_client->enable_drop_area_draw = false;
 		client_set_drop_area(server.drop_client);
