@@ -718,6 +718,8 @@ uint32_t parse_mod(const char *mod_str);
 
 void cleanup_config_keymap(void);
 
+struct xkb_keymap *config_keymap_for_rules(Config *config);
+
 int32_t find_keycodes_for_keysym(struct xkb_keymap *keymap, xkb_keysym_t sym,
 								 MultiKeycode *multi_kc);
 
@@ -763,6 +765,8 @@ void reset_blur_params(void);
 void reapply_monitor_rules(void);
 
 void set_xcursor_env();
+
+void get_xcursor_style(const char **theme, uint32_t *size);
 
 void reapply_cursor_style(void);
 

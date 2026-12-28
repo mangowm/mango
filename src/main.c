@@ -273,6 +273,7 @@ void cleanup(void) {
 	   destroyed) to avoid destroying them with an invalid scene output. */
 	wlr_scene_node_destroy(&server.scene->tree.node);
 
+	cleanup_config_keymap();
 	mango_text_global_finish();
 }
 
@@ -756,8 +757,11 @@ void setup(void) {
 
 	set_xcursor_env();
 
+	const char *cursor_theme = NULL;
+	uint32_t cursor_size = 0;
+	get_xcursor_style(&cursor_theme, &cursor_size);
 	server.cursor_manager =
-		wlr_xcursor_manager_create(config.cursor_theme, config.cursor_size);
+		wlr_xcursor_manager_create(cursor_theme, cursor_size);
 	/*
 	 * wlr_cursor *only* displays an image on screen. It does not move
 	 * around when the pointer moves. However, we can attach input devices
