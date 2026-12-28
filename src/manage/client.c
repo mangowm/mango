@@ -2739,9 +2739,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 			nextfocus = client_focus_top(server.selected_monitor);
 		}
 
-		if (nextfocus) {
-			client_focus(nextfocus, (FocusOpts){.lift = true});
-		}
+		client_focus(nextfocus, (FocusOpts){.lift = true});
 
 		if (!nextfocus && server.selected_monitor->isoverview) {
 			Arg arg = {0};
@@ -3187,7 +3185,7 @@ void client_focus(Client *c, FocusOpts opts) {
 			/* Don't deactivate old_keyboard_focus_surface client if the new
 			 * one wants focus, as this causes issues with winecfg and
 			 * probably other clients */
-		} else if (w && !client_is_unmanaged(w) &&
+		} else if (w && !client_is_unmanaged(w) && client_surface(w)->mapped &&
 				   (!c || !client_wants_focus(c))) {
 			client_activate_surface(old_keyboard_focus_surface, 0);
 		}
