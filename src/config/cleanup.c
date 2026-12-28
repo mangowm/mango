@@ -311,6 +311,7 @@ void free_config(void) {
 
 	// Frees animation resources.
 
-	// Cleans up the keymap used for key parsing.
-	cleanup_config_keymap();
+	// Keymaps used for key parsing are cached across reloads.
+	config.keymap = NULL;
+	config.ctx = NULL;
 }

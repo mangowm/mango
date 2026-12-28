@@ -485,6 +485,40 @@ void toggle_hotarea(int32_t x_root, int32_t y_root) {
 	}
 }
 
+static bool handle_axis_bindings(struct wlr_pointer_axis_event *event,
+								 uint32_t mods, uint32_t adir) {
+	if (server.session_locked)
+		return false;
+
+	AxisBinding *a;
+	int32_t ji;
+
+	for (ji = 0; ji < config.axis_bindings_count; ji++) {
+		a = &config.axis_bindings[ji];
+		if ((a->iscommonmode ||
+			 (a->isdefaultmode && server.key_mode.isdefault) ||
+			 (strcmp(server.key_mode.mode, a->mode) == 0)) &&
+			CLEANMASK(mods) == CLEANMASK(a->mod) && // Same modifier set
+			(a->dir == ALLDIR || adir == a->dir) &&
+			a->func) { // Wheel direction matches and a handler exists
+			keyboard_cancel_pending_release_bind();
+			if (event->time_msec - server.axis_apply_time >
+					config.axis_bind_apply_timeout ||
+				server.axis_apply_dir * event->delta < 0) {
+				a->func(&a->arg);
+				server.axis_apply_time = event->time_msec;
+				server.axis_apply_dir = event->delta > 0 ? 1 : -1;
+			} else {
+				server.axis_apply_dir = event->delta > 0 ? 1 : -1;
+				server.axis_apply_time = event->time_msec;
+			}
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void // Mouse scroll wheel event
 handle_cursor_axis(struct wl_listener *listener, void *data) {
 	/* This event is forwarded by the cursor when a pointer emits an axis event,
@@ -492,8 +526,6 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_axis_event *event = data;
 	ipc_notify_device_event(&event->pointer->base);
 	uint32_t mods;
-	AxisBinding *a;
-	int32_t ji;
 	uint32_t adir;
 	double target_scroll_factor;
 	bool is_trackpad;
@@ -507,7 +539,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 
 	is_trackpad = pointer_is_trackpad(event->pointer);
 	mods = keyboard_hard_modifiers();
-	if (CLEANMASK(mods) == 0 && workspace_overview_handle_axis(event)) {
+	if (!server.session_locked && CLEANMASK(mods) == 0 &&
+		workspace_overview_handle_axis(event)) {
 		return;
 	}
 
@@ -517,30 +550,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 		adir = event->delta > 0 ? AxisRight : AxisLeft;
 
 	if (!is_trackpad) {
-		for (ji = 0; ji < config.axis_bindings_count; ji++) {
-			a = &config.axis_bindings[ji];
-			if ((a->iscommonmode ||
-				 (a->isdefaultmode && server.key_mode.isdefault) ||
-				 (strcmp(server.key_mode.mode, a->mode) == 0)) &&
-				CLEANMASK(mods) == CLEANMASK(a->mod) && // Same modifier set
-				(a->dir == ALLDIR || adir == a->dir) &&
-				a->func) { // Wheel direction matches and a handler exists
-
-				keyboard_cancel_pending_release_bind();
-				if (event->time_msec - server.axis_apply_time >
-						config.axis_bind_apply_timeout ||
-					server.axis_apply_dir * event->delta < 0) {
-					a->func(&a->arg);
-					server.axis_apply_time = event->time_msec;
-					server.axis_apply_dir = event->delta > 0 ? 1 : -1;
-				} else {
-					server.axis_apply_dir = event->delta > 0 ? 1 : -1;
-					server.axis_apply_time = event->time_msec;
-				}
-				return; // If matched, do not forward this scroll event to the
-						// client.
-			}
-		}
+		if (handle_axis_bindings(event, mods, adir))
+			return;
 	} else if (pointer_process_trackpad_axis(event)) {
 		return;
 	}
@@ -864,7 +875,8 @@ void pointer_warp_to_constraint_hint(void) {
 
 void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
 	/* Focus enter isn't sent during drag, so refocus the focused node. */
-	client_focus(client_focus_top(server.selected_monitor), 1, false);
+	client_focus(client_focus_top(server.selected_monitor),
+				 (FocusOpts){.lift = true});
 	pointer_process_motion(0, NULL, 0, 0, 0, 0);
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -1179,6 +1191,7 @@ void pointer_end_grab_client(bool follow_pointer) {
 	bool move_grab = server.cursor_mode == CurMove;
 	bool moved;
 	bool border_resize;
+	bool commit_geometry = false;
 
 	if (!gc || server.session_locked || server.cursor_mode == CurNormal ||
 		server.cursor_mode == CurPressed)
@@ -1231,8 +1244,13 @@ void pointer_end_grab_client(bool follow_pointer) {
 		gc->float_geom = gc->drag_tile_float_backup_geom;
 	} else if (!border_resize || moved) {
 		apply_window_snap(gc);
+		commit_geometry = gc->isfloating && gc->mon && !gc->mon->isoverview &&
+						  !workspace_overview_is_active_on(gc->mon) &&
+						  (move_grab || config.enable_floating_snap);
 	}
 	gc->drag_to_tile = false;
+	if (commit_geometry)
+		resize(gc, gc->geom, (ResizeOpts){.interact = 0});
 	if (server.drop_client) {
 		server.drop_client->enable_drop_area_draw = false;
 		client_set_drop_area(server.drop_client);
@@ -1418,7 +1436,7 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 			if (dc && !dc->iskilling) {
 				if (client_is_group_member(dc))
 					client_group_leave(dc);
-				client_focus(dc, 1, false);
+				client_focus(dc, (FocusOpts){.lift = true});
 				if (pointer_begin_move_resize(dc, CurMove, server.cursor->x,
 											  server.cursor->y, 0))
 					server.grab_button = BTN_LEFT;
@@ -1525,7 +1543,7 @@ void pointer_focus(Client *c, struct wlr_surface *surface, double sx, double sy,
 		 (server.selected_monitor && server.selected_monitor->sel &&
 		  server.selected_monitor->sel != c)) &&
 		!client_is_unmanaged(c) && VISIBLEON(c, c->mon))
-		client_focus(c, 0, true);
+		client_focus(c, (FocusOpts){.sloppy = true});
 
 	if (server.active_constraint && !pointer_constraint_activation_allowed(
 										server.active_constraint, surface))
@@ -1763,7 +1781,7 @@ bool pointer_process_button_press(struct wlr_pointer_button_event *event) {
 			if (c && c->scene && c->scene->node.enabled && c->mon &&
 				!c->mon->isoverview && VISIBLEON(c, c->mon) &&
 				(!client_is_unmanaged(c) || client_wants_focus(c)))
-				client_focus(c, 1, false);
+				client_focus(c, (FocusOpts){.lift = true});
 
 			if (surface != old_pointer_focus_surface) {
 				mango_seat_pointer_notify_clear_focus(server.seat);
