@@ -1631,7 +1631,7 @@ int32_t tag_monitor_silent(const Arg *arg) {
 		return 0;
 
 	// Keep focus and selected monitor on the original one
-	client_focus(client_focus_top(oldmon), 1, false);
+	client_focus(client_focus_top(oldmon), (FocusOpts){.lift = true});
 	arrange(oldmon, false, false);
 	if (c->isfloating)
 		resize(c, c->geom, (ResizeOpts){.interact = 1});
