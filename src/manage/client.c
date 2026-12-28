@@ -27,6 +27,7 @@
 #include "mango/overview/overview.h"
 #include "mango/switcher/switcher.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include "mango/manage/throttle.h"
 #include <fcntl.h>
 #include <scenefx/render/fx_renderer/fx_renderer.h>
 #include <scenefx/types/fx/blur_data.h>
@@ -3126,6 +3127,7 @@ static void end_xdg_popup_grab(void) {
 }
 
 void client_focus(Client *c, int32_t lift, bool sloppy) {
+	throttle_update();
 #ifdef XWAYLAND
 	bool focus_in_accepted = c && client_is_x11(c) && c->focus_in_accepted;
 	if (focus_in_accepted)

@@ -44,6 +44,7 @@ window_rule_once=Parameter:Values,Parameter:Values,app_id:Values,title:Values
 | `vrr_only_fullscreen` | integer | `0` / `1` (default 0) | VRR only fullscreen,you need to turn `vrr` to `0` in monitor rule first |
 | `shield_when_capture` | integer | `0` / `1` | Deny window-capture requests and cover the window with an input-visible black shield while any capture session is active |
 | `force_render` | integer | `0` / `1` | Force render frame even if the window is not visible |
+| `max_fps` | integer | `0` (off) or above | Limit how often the window can submit frames while it is unfocused or hidden, including immediate-mode windows |
 | `activation_bypass` | integer | `0` / `1` | Bypass xdg-activation authentication: activation requests for this window are treated as authenticated, so the normal activation behavior applies regardless of token validity |
 
 

@@ -25,6 +25,7 @@
 #include "mango/manage/tab.h"
 #include "mango/manage/xwayland_primary.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include "mango/manage/throttle.h"
 #include <fcntl.h>
 #include <scenefx/render/fx_renderer/fx_renderer.h>
 #include <scenefx/types/wlr_scene.h>
@@ -1001,7 +1002,10 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	free(m);
 }
 
-void set_selected_monitor(Monitor *m) { server.selected_monitor = m; }
+void set_selected_monitor(Monitor *m) {
+	server.selected_monitor = m;
+	throttle_update();
+}
 
 void monitor_close(Monitor *m) {
 	/* update selected_monitor if needed and

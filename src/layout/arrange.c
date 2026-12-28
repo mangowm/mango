@@ -14,6 +14,7 @@
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include "mango/manage/throttle.h"
 #include <assert.h>
 #include <wlr/types/wlr_cursor.h>
 
@@ -1436,6 +1437,7 @@ bool special_handle_empty_view(Monitor *m, bool from_view) {
 	return false;
 }
 void arrange(Monitor *m, bool want_animation, bool from_view) {
+	throttle_update();
 
 	if (!m || m->iscleanuping)
 		return;
