@@ -485,6 +485,40 @@ void toggle_hotarea(int32_t x_root, int32_t y_root) {
 	}
 }
 
+static bool handle_axis_bindings(struct wlr_pointer_axis_event *event,
+								 uint32_t mods, uint32_t adir) {
+	if (server.session_locked)
+		return false;
+
+	AxisBinding *a;
+	int32_t ji;
+
+	for (ji = 0; ji < config.axis_bindings_count; ji++) {
+		a = &config.axis_bindings[ji];
+		if ((a->iscommonmode ||
+			 (a->isdefaultmode && server.key_mode.isdefault) ||
+			 (strcmp(server.key_mode.mode, a->mode) == 0)) &&
+			CLEANMASK(mods) == CLEANMASK(a->mod) && // Same modifier set
+			(a->dir == ALLDIR || adir == a->dir) &&
+			a->func) { // Wheel direction matches and a handler exists
+			keyboard_cancel_pending_release_bind();
+			if (event->time_msec - server.axis_apply_time >
+					config.axis_bind_apply_timeout ||
+				server.axis_apply_dir * event->delta < 0) {
+				a->func(&a->arg);
+				server.axis_apply_time = event->time_msec;
+				server.axis_apply_dir = event->delta > 0 ? 1 : -1;
+			} else {
+				server.axis_apply_dir = event->delta > 0 ? 1 : -1;
+				server.axis_apply_time = event->time_msec;
+			}
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void // Mouse scroll wheel event
 handle_cursor_axis(struct wl_listener *listener, void *data) {
 	/* This event is forwarded by the cursor when a pointer emits an axis event,
@@ -492,8 +526,6 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_axis_event *event = data;
 	ipc_notify_device_event(&event->pointer->base);
 	uint32_t mods;
-	AxisBinding *a;
-	int32_t ji;
 	uint32_t adir;
 	double target_scroll_factor;
 	bool is_trackpad;
@@ -507,7 +539,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 
 	is_trackpad = pointer_is_trackpad(event->pointer);
 	mods = keyboard_hard_modifiers();
-	if (CLEANMASK(mods) == 0 && workspace_overview_handle_axis(event)) {
+	if (!server.session_locked && CLEANMASK(mods) == 0 &&
+		workspace_overview_handle_axis(event)) {
 		return;
 	}
 
@@ -517,30 +550,8 @@ handle_cursor_axis(struct wl_listener *listener, void *data) {
 		adir = event->delta > 0 ? AxisRight : AxisLeft;
 
 	if (!is_trackpad) {
-		for (ji = 0; ji < config.axis_bindings_count; ji++) {
-			a = &config.axis_bindings[ji];
-			if ((a->iscommonmode ||
-				 (a->isdefaultmode && server.key_mode.isdefault) ||
-				 (strcmp(server.key_mode.mode, a->mode) == 0)) &&
-				CLEANMASK(mods) == CLEANMASK(a->mod) && // Same modifier set
-				(a->dir == ALLDIR || adir == a->dir) &&
-				a->func) { // Wheel direction matches and a handler exists
-
-				keyboard_cancel_pending_release_bind();
-				if (event->time_msec - server.axis_apply_time >
-						config.axis_bind_apply_timeout ||
-					server.axis_apply_dir * event->delta < 0) {
-					a->func(&a->arg);
-					server.axis_apply_time = event->time_msec;
-					server.axis_apply_dir = event->delta > 0 ? 1 : -1;
-				} else {
-					server.axis_apply_dir = event->delta > 0 ? 1 : -1;
-					server.axis_apply_time = event->time_msec;
-				}
-				return; // If matched, do not forward this scroll event to the
-						// client.
-			}
-		}
+		if (handle_axis_bindings(event, mods, adir))
+			return;
 	} else if (pointer_process_trackpad_axis(event)) {
 		return;
 	}
