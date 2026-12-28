@@ -60,12 +60,7 @@
 #include <xcb/xcb_icccm.h>
 #endif
 
-/* Placeholder appid/title used when no client surface type can be matched. */
 static const char broken[] = "broken";
-
-static Client *focus_offer_client;
-
-void client_cancel_focus_offer(void) { focus_offer_client = NULL; }
 
 int32_t client_is_x11(Client *c) {
 #ifdef XWAYLAND
@@ -180,8 +175,6 @@ void client_activate_surface(struct wlr_surface *s, int32_t activated) {
 		if (activated && xsurface->minimized)
 			wlr_xwayland_surface_set_minimized(xsurface, false);
 		wlr_xwayland_surface_activate(xsurface, activated);
-		if (activated)
-			client_cancel_focus_offer();
 		return;
 	}
 #endif
@@ -301,9 +294,9 @@ static bool client_is_transient_descendant(Client *client, Client *ancestor) {
 	if (client->surface.xwayland->parent == ancestor->surface.xwayland)
 		return true;
 
-	for (size_t depth = 0; depth < 64; depth++) {
-		Client *parent = client_get_parent(client);
-		if (!parent || parent == client)
+	Client *parent;
+	while ((parent = client_get_parent(client))) {
+		if (parent == client)
 			return false;
 		if (parent == ancestor)
 			return true;
@@ -773,11 +766,21 @@ void client_sync_tiled_hint(Client *c) {
 	}
 }
 
+int32_t client_should_ignore_focus(Client *c) {
+#ifdef XWAYLAND
+	if (client_is_x11(c)) {
+		struct wlr_xwayland_surface *surface = c->surface.xwayland;
+		if (!surface->hints)
+			return 0;
+		return !surface->hints->input;
+	}
+#endif
+	return 0;
+}
+
 enum client_focus_mode {
 	CLIENT_FOCUS_NEVER,
 	CLIENT_FOCUS_ALWAYS,
-	CLIENT_FOCUS_LIKELY,
-	CLIENT_FOCUS_UNLIKELY,
 };
 
 static enum client_focus_mode client_get_focus_mode(Client *c) {
@@ -789,12 +792,15 @@ static enum client_focus_mode client_get_focus_mode(Client *c) {
 		case WLR_ICCCM_INPUT_MODEL_LOCAL:
 			return CLIENT_FOCUS_ALWAYS;
 		case WLR_ICCCM_INPUT_MODEL_GLOBAL:
-			return (wlr_xwayland_surface_has_window_type(
-						surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NORMAL) ||
-					wlr_xwayland_surface_has_window_type(
-						surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG))
-					   ? CLIENT_FOCUS_LIKELY
-					   : CLIENT_FOCUS_UNLIKELY;
+			if (!wlr_xwayland_surface_has_window_type(
+					surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NORMAL) &&
+				!wlr_xwayland_surface_has_window_type(
+					surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG))
+				return CLIENT_FOCUS_NEVER;
+			if (!client_is_float_type(c))
+				return CLIENT_FOCUS_ALWAYS;
+			return client_should_ignore_focus(c) ? CLIENT_FOCUS_NEVER
+												 : CLIENT_FOCUS_ALWAYS;
 		case WLR_ICCCM_INPUT_MODEL_NONE:
 			return CLIENT_FOCUS_NEVER;
 		}
@@ -1325,8 +1331,7 @@ Client *client_focus_top(Monitor *m) {
 	wl_list_for_each(c, &server.focus_stack, flink) {
 		if (c->iskilling || c->isunglobal)
 			continue;
-		enum client_focus_mode mode = client_get_focus_mode(c);
-		if (mode == CLIENT_FOCUS_NEVER || mode == CLIENT_FOCUS_UNLIKELY)
+		if (client_get_focus_mode(c) == CLIENT_FOCUS_NEVER)
 			continue;
 		if (VISIBLEON(c, m) && client_surface(c)->mapped)
 			return c;
@@ -1369,7 +1374,7 @@ Client *get_next_stack_client(Client *c, bool reverse, bool skip_master) {
 
 float *get_border_color(Client *c) {
 
-	if (c->mon != server.selected_monitor) {
+	if (c->mon != server.selected_monitor && c != server.grab_client) {
 		return config.bordercolor;
 	} else if (c->isurgent) {
 		return config.urgentcolor;
@@ -1385,7 +1390,8 @@ float *get_border_color(Client *c) {
 	} else if (c->ismaximizescreen && server.selected_monitor &&
 			   c == server.selected_monitor->sel) {
 		return config.maximizescreencolor;
-	} else if (server.selected_monitor && c == server.selected_monitor->sel) {
+	} else if ((server.selected_monitor && c == server.selected_monitor->sel) ||
+			   c == server.grab_client) {
 		return config.focuscolor;
 	} else {
 		return config.bordercolor;
@@ -1860,8 +1866,8 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 
 	// if no geom rule hit and is normal winodw, use the center pos and record
 	// the hit size
-	if (!c->iscustompos &&
-		(!client_is_x11(c) || (c->geom.x == 0 && c->geom.y == 0))) {
+	if (!c->iscustompos && (!client_is_x11(c) || c->isnamedscratchpad ||
+							(c->geom.x == 0 && c->geom.y == 0))) {
 		struct wlr_box pending_center_geom =
 			c->iscustomsize ? c->float_geom : c->geom;
 		c->float_geom = c->geom =
@@ -1909,6 +1915,7 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 	}
 
 	client_set_monitor(c, mon, newtags, should_init_get_focus);
+
 	client_reparent_group(c);
 
 	if (!c->isfloating) {
@@ -2055,7 +2062,6 @@ void apply_window_snap(Client *c) {
 	}
 
 	c->float_geom = c->geom;
-	resize(c, c->geom, (ResizeOpts){.interact = 0});
 }
 /*
  * Client management: window lifecycle, rules, focus, tiled/floating/fullscreen
@@ -2126,7 +2132,7 @@ bool client_init_unmanaged(Client *c) {
 			   handle_xwayland_surface_set_geometry);
 		wlr_scene_node_reparent(&c->scene->node, server.layers[LyrOverlay]);
 		if (client_wants_focus(c) && !client_stay_focused_blocks(c)) {
-			client_focus(c, 1, false);
+			client_focus(c, (FocusOpts){.lift = true});
 			server.exclusive_focus = c;
 		}
 		return true;
@@ -2695,11 +2701,6 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	Monitor *m = NULL;
 	Monitor *unmapped_mon = c->mon;
 	Client *nextfocus = NULL;
-#ifdef XWAYLAND
-	if (focus_offer_client == c)
-		focus_offer_client = NULL;
-	c->focus_in_accepted = false;
-#endif
 	/* Capture this before removing c: the generic unmap path keeps using the
 	 * now-empty active tag and can otherwise clear the overview selection. */
 	bool wsov_active_workspace_emptied =
@@ -2783,9 +2784,7 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 			nextfocus = client_focus_top(server.selected_monitor);
 		}
 
-		if (nextfocus) {
-			client_focus(nextfocus, 1, false);
-		}
+		client_focus(nextfocus, (FocusOpts){.lift = true});
 
 		if (!nextfocus && server.selected_monitor->isoverview) {
 			Arg arg = {0};
@@ -2816,7 +2815,8 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 		if (c == server.exclusive_focus)
 			server.exclusive_focus = NULL;
 		if (client_surface(c) == server.seat->keyboard_state.focused_surface)
-			client_focus(client_focus_top(server.selected_monitor), 1, false);
+			client_focus(client_focus_top(server.selected_monitor),
+						 (FocusOpts){.lift = true});
 	} else {
 
 		client_group_detach(c);
@@ -2887,10 +2887,6 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 void handle_client_destroy(struct wl_listener *listener, void *data) {
 	/* Called when the xdg_toplevel is destroyed. */
 	Client *c = wl_container_of(listener, c, destroy);
-#ifdef XWAYLAND
-	if (focus_offer_client == c)
-		focus_offer_client = NULL;
-#endif
 	client_drag_card_cancel(c);
 	wl_list_remove(&c->destroy.link);
 	wl_list_remove(&c->set_title.link);
@@ -2904,7 +2900,6 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 		wl_list_remove(&c->configure.link);
 		wl_list_remove(&c->dissociate.link);
 		wl_list_remove(&c->set_hints.link);
-		wl_list_remove(&c->focus_in.link);
 	} else
 #endif
 	{
@@ -3027,7 +3022,7 @@ void handle_client_activation_request(struct wl_listener *listener,
 		c != server.selected_monitor->sel) {
 		if (c->tags & TAG0_MASK) {
 			if (is_special_active(c->mon)) {
-				client_focus(c, 1, false);
+				client_focus(c, (FocusOpts){.lift = true});
 			} else {
 				toggle_special_tag_mon(c->mon);
 			}
@@ -3126,16 +3121,8 @@ static void end_xdg_popup_grab(void) {
 		wlr_seat_touch_end_grab(server.seat);
 }
 
-void client_focus(Client *c, int32_t lift, bool sloppy) {
+void client_focus(Client *c, FocusOpts opts) {
 	throttle_update();
-#ifdef XWAYLAND
-	bool focus_in_accepted = c && client_is_x11(c) && c->focus_in_accepted;
-	if (focus_in_accepted)
-		c->focus_in_accepted = false;
-	if (focus_offer_client && focus_offer_client != c)
-		client_cancel_focus_offer();
-#endif
-
 	Client *last_focus_client = NULL;
 	Monitor *um = NULL;
 
@@ -3155,8 +3142,11 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 	if (c && c->no_focus)
 		return;
 
+	if (client_get_focus_mode(c) == CLIENT_FOCUS_NEVER)
+		return;
+
 #ifdef XWAYLAND
-	if (sloppy) {
+	if (opts.sloppy) {
 		Client *focused =
 			server.selected_monitor ? server.selected_monitor->sel : NULL;
 		if (client_is_transient_descendant(focused, c))
@@ -3165,12 +3155,7 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 
 #endif
 
-	enum client_focus_mode focus_mode = client_get_focus_mode(c);
-	if (focus_mode == CLIENT_FOCUS_NEVER)
-		return;
-
-	/* Raise client in stacking order if requested */
-	if (c && lift) {
+	if (c && opts.lift) {
 		client_raise_group(c);
 		client_raise_tab(c);
 	}
@@ -3181,18 +3166,6 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 		return;
 	}
 
-#ifdef XWAYLAND
-	if ((focus_mode == CLIENT_FOCUS_LIKELY ||
-		 focus_mode == CLIENT_FOCUS_UNLIKELY) &&
-		!focus_in_accepted) {
-		if (sloppy && focus_offer_client == c)
-			return;
-		focus_offer_client = c;
-		wlr_xwayland_surface_offer_focus(c->surface.xwayland);
-		return;
-	}
-#endif
-
 	if (server.selected_monitor && server.selected_monitor->sel &&
 		server.selected_monitor->sel != c &&
 		server.selected_monitor->sel->foreign_toplevel) {
@@ -3202,7 +3175,12 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 
 	last_focus_client =
 		server.selected_monitor ? server.selected_monitor->sel : NULL;
-	if (!c || last_focus_client != c)
+	struct wlr_surface *focused_surface =
+		server.seat->pointer_state.focused_surface;
+	Client *focused_client = NULL;
+	LayerSurface *focused_layer = NULL;
+	toplevel_from_wlr_surface(focused_surface, &focused_client, &focused_layer);
+	if ((c && focused_layer) || (!focused_layer && (!c || focused_client != c)))
 		end_xdg_popup_grab();
 
 	if (c && !c->iskilling && !client_is_unmanaged(c) && c->mon) {
@@ -3287,7 +3265,7 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 			/* Don't deactivate old_keyboard_focus_surface client if the new
 			 * one wants focus, as this causes issues with winecfg and
 			 * probably other clients */
-		} else if (w && !client_is_unmanaged(w) &&
+		} else if (w && !client_is_unmanaged(w) && client_surface(w)->mapped &&
 				   (!c || !client_wants_focus(c))) {
 			client_activate_surface(old_keyboard_focus_surface, 0);
 		}
@@ -3337,7 +3315,7 @@ void client_focus(Client *c, int32_t lift, bool sloppy) {
 		pointer_constrain_cursor(NULL);
 	}
 
-	if (!server.active_constraint && !sloppy && config.warpcursor &&
+	if (!server.active_constraint && !opts.sloppy && config.warpcursor &&
 		config.cursor_open_warp && c->is_pending_open_animation) {
 		pointer_warp_to_client(c);
 	}
@@ -3351,7 +3329,7 @@ void client_active(Client *c) {
 	uint32_t target;
 
 	if (client_is_unmanaged(c)) {
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 		return;
 	}
 
@@ -3365,7 +3343,7 @@ void client_active(Client *c) {
 		bool visible =
 			SCRATCHPAD_SHOWN(c) && (c->tags & c->mon->tagset[c->mon->seltags]);
 		if (visible) {
-			client_focus(c, 1, false);
+			client_focus(c, (FocusOpts){.lift = true});
 		} else if (c->isnamedscratchpad) {
 			apply_named_scratchpad(c);
 		} else {
@@ -3385,7 +3363,7 @@ void client_active(Client *c) {
 
 	target = get_tags_first_tag(c->tags);
 	client_view_on_monitor(&(Arg){.ui = target}, true, c->mon, true);
-	client_focus(c, 1, false);
+	client_focus(c, (FocusOpts){.lift = true});
 }
 
 void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
@@ -3446,7 +3424,7 @@ void client_view_on_monitor(const Arg *arg, bool want_animation, Monitor *m,
 toggleseltags:
 
 	if (changefocus)
-		client_focus(client_focus_top(m), 1, false);
+		client_focus(client_focus_top(m), (FocusOpts){.lift = true});
 	arrange(m, want_animation, true);
 	printstatus(IPC_WATCH_ARRANGGE);
 }
@@ -3486,7 +3464,7 @@ void tag_client(const Arg *arg, Client *target_client) {
 		client_switch_view(arg, true);
 	}
 
-	client_focus(target_client, 1, false);
+	client_focus(target_client, (FocusOpts){.lift = true});
 	if (tags_changed)
 		workspace_overview_client_tags_changed(target_client);
 	printstatus(IPC_WATCH_ARRANGGE);
@@ -3509,7 +3487,7 @@ void show_hide_client(Client *c) {
 		arrange(c->mon, false, false);
 	}
 	client_pending_minimized_state(c, 0);
-	client_focus(c, 1, false);
+	client_focus(c, (FocusOpts){.lift = true});
 
 	if (c->foreign_toplevel)
 		wlr_foreign_toplevel_handle_v1_set_activated(c->foreign_toplevel, true);
@@ -3551,7 +3529,7 @@ void client_set_monitor(Client *c, Monitor *m, uint32_t newtags, bool focus) {
 	}
 
 	if (focus) {
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 	}
 }
 
@@ -3885,7 +3863,8 @@ void set_minimized(Client *c) {
 	c->is_in_scratchpad = 1;
 	client_reparent_group(c);
 
-	client_focus(client_focus_top(server.selected_monitor), 1, false);
+	client_focus(client_focus_top(server.selected_monitor),
+				 (FocusOpts){.lift = true});
 	arrange(c->mon, false, false);
 
 	if (c->foreign_toplevel)
@@ -3918,7 +3897,7 @@ void unminimize(Client *c) {
 		client_reparent_group(c);
 		client_update_border_color(c);
 		arrange(c->mon, false, false);
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 		if (c->foreign_toplevel)
 			wlr_foreign_toplevel_handle_v1_set_activated(c->foreign_toplevel,
 														 true);
@@ -4049,7 +4028,7 @@ bool switch_scratchpad_client_state(Client *c) {
 					->tagset[server.selected_monitor->seltags]);
 			resize(c, c->float_geom, (ResizeOpts){.interact = 0});
 			arrange(server.selected_monitor, false, false);
-			client_focus(c, 1, false);
+			client_focus(c, (FocusOpts){.lift = true});
 			c->scratchpad_switching_mon = false;
 			return true;
 		} else {
@@ -4069,7 +4048,7 @@ bool switch_scratchpad_client_state(Client *c) {
 		c->scratchpad_tagin = true; // apply the scratchpad tagin animation
 		if (SCRATCHPAD_SHOWN(c)) {
 			arrange(c->mon, false, false);
-			client_focus(c, 1, false);
+			client_focus(c, (FocusOpts){.lift = true});
 		} else {
 			show_scratchpad(c);
 		}
@@ -4487,7 +4466,8 @@ uint32_t generate_client_id(void) { return ++server.next_client_id; }
 
 bool client_gesture_driven(const Client *c) {
 	return server.gesture_drive_active && c &&
-		   c->mon == server.gesture_drive_mon;
+		   c->mon == server.gesture_drive_mon &&
+		   !(c->is_in_scratchpad && c->isminimized);
 }
 
 /* Single place judging whether a window's nodes should be enabled.
@@ -4588,6 +4568,10 @@ void client_add_jump_label_node(Client *c) {
 // scene layer a client belongs to; only clients actually tagged with tag 0
 // belong to the special layers
 uint32_t client_target_layer(Client *c) {
+	Client *parent = client_get_parent(c);
+	if (parent)
+		return client_target_layer(parent);
+
 	bool special_overlay = (c->tags & TAG0_MASK);
 
 	if (c->isoverlay)
@@ -4720,7 +4704,7 @@ void client_focus_group_member(Client *c) {
 	if (!client_group_swap_focus(c))
 		return;
 
-	client_focus(c, 1, false);
+	client_focus(c, (FocusOpts){.lift = true});
 
 	arrange(c->mon, false, false);
 }
@@ -4755,6 +4739,55 @@ void client_check_tab_node_visible(Client *c) {
 	}
 }
 
+static void client_raise_transient_children(Client *c) {
+	if (!c || !c->scene || !c->scene->node.parent)
+		return;
+
+#ifdef XWAYLAND
+	if (client_is_x11(c)) {
+		struct wlr_xwayland_surface *surface;
+		wl_list_for_each_reverse(surface, &c->surface.xwayland->children,
+								 parent_link) {
+			Client *child = surface->data;
+			if (!child || !child->scene ||
+				child->scene->node.parent != c->scene->node.parent ||
+				client_get_parent(child) != c)
+				continue;
+
+			struct wlr_surface *child_surface = client_surface(child);
+			if (child_surface && child_surface->mapped) {
+				if (child->group_bar)
+					wlr_scene_node_raise_to_top(&child->group_bar->scene->node);
+				wlr_scene_node_raise_to_top(&child->scene->node);
+				client_raise_transient_children(child);
+			}
+		}
+		return;
+	}
+#endif
+
+	struct wlr_xdg_surface *xdg_surface;
+	wl_list_for_each_reverse(xdg_surface, &c->surface.xdg->client->surfaces,
+							 link) {
+		if (xdg_surface->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL)
+			continue;
+
+		Client *child = xdg_surface->data;
+		if (!child || !child->scene ||
+			child->scene->node.parent != c->scene->node.parent ||
+			client_get_parent(child) != c)
+			continue;
+
+		struct wlr_surface *surface = client_surface(child);
+		if (surface && surface->mapped) {
+			if (child->group_bar)
+				wlr_scene_node_raise_to_top(&child->group_bar->scene->node);
+			wlr_scene_node_raise_to_top(&child->scene->node);
+			client_raise_transient_children(child);
+		}
+	}
+}
+
 void client_raise_group(Client *c) {
 	if (!c || !c->mon)
 		return;
@@ -4767,11 +4800,17 @@ void client_raise_group(Client *c) {
 		wlr_scene_node_raise_to_top(&cur->scene->node);
 		cur = cur->group_next;
 	}
+
+	client_raise_transient_children(c);
 }
 
 void client_reparent_group(Client *c) {
 	if (!c || !c->mon)
 		return;
+
+	Client *parent = client_get_parent(c);
+	if (parent && parent != c && parent->scene)
+		client_reparent_group(parent);
 
 	int32_t layer = client_target_layer(c);
 
@@ -4800,7 +4839,7 @@ void client_handle_decorate_click(MangoBarDecoration *bar) {
 	if (bar->is_tab)
 		tab_focus_member(c);
 	else if (!client_is_group_member(c))
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 	else
 		client_focus_group_member(c);
 }
@@ -5084,7 +5123,7 @@ void handle_xwayland_surface_request_activate(struct wl_listener *listener,
 
 	if (c->tags & TAG0_MASK) {
 		if (is_special_active(c->mon)) {
-			client_focus(c, 1, false);
+			client_focus(c, (FocusOpts){.lift = true});
 		} else {
 			toggle_special_tag_mon(c->mon);
 		}
@@ -5112,7 +5151,7 @@ void handle_xwayland_surface_request_activate(struct wl_listener *listener,
 		if (!(c->mon == server.selected_monitor &&
 			  c->tags & c->mon->tagset[c->mon->seltags]))
 			client_view_on_monitor(&(Arg){.ui = c->tags}, true, c->mon, true);
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 		need_arrange = true;
 	} else if (c != client_focus_top(server.selected_monitor)) {
 		c->isurgent = 1;
@@ -5218,8 +5257,6 @@ void handle_new_xwayland_surface(struct wl_listener *listener, void *data) {
 		   handle_client_request_fullscreen);
 	LISTEN(&xsurface->events.set_hints, &c->set_hints,
 		   handle_xwayland_surface_set_hints);
-	LISTEN(&xsurface->events.focus_in, &c->focus_in,
-		   handle_xwayland_surface_focus_in);
 	LISTEN(&xsurface->events.set_title, &c->set_title, handle_client_set_title);
 	LISTEN(&xsurface->events.request_maximize, &c->maximize,
 		   handle_client_request_maximize);
@@ -5272,9 +5309,6 @@ void handle_xwayland_surface_associate(struct wl_listener *listener,
 void handle_xwayland_surface_dissociate(struct wl_listener *listener,
 										void *data) {
 	Client *c = wl_container_of(listener, c, dissociate);
-	if (focus_offer_client == c)
-		focus_offer_client = NULL;
-	c->focus_in_accepted = false;
 	wl_list_remove(&c->map.link);
 	wl_list_remove(&c->unmap.link);
 	c->xwl_root_buffer = NULL;
@@ -5294,21 +5328,6 @@ void handle_xwayland_surface_set_hints(struct wl_listener *listener,
 
 	if (c->isurgent && surface && surface->mapped)
 		client_update_border_color(c);
-}
-
-void handle_xwayland_surface_focus_in(struct wl_listener *listener,
-									  void *data) {
-	Client *c = wl_container_of(listener, c, focus_in);
-	if (focus_offer_client != c)
-		return;
-
-	client_cancel_focus_offer();
-
-	struct wlr_surface *surface = client_surface(c);
-	if (surface && surface->mapped) {
-		c->focus_in_accepted = true;
-		client_focus(c, 0, false);
-	}
 }
 
 void handle_xwayland_ready(struct wl_listener *listener, void *data) {
