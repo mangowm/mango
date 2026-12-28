@@ -223,7 +223,7 @@ static bool client_no_radius_active(const Client *c) {
 	if (!c || !c->mon)
 		return false;
 
-	if (c->isfullscreen ||
+	if (c->no_radius || c->isfullscreen ||
 		(config.no_radius_when_single && c->mon->visible_tiling_clients == 1))
 		return true;
 
@@ -340,14 +340,6 @@ int32_t is_special_animation_rule(Client *c) {
 }
 
 void set_overview_enter_animation(Client *c) {
-	if (client_gesture_driven(c)) {
-		struct wlr_box start = c->overview_backup_geom;
-		if (start.width <= 0 || start.height <= 0)
-			start = c->animation.current;
-		c->animainit_geom = start;
-		return;
-	}
-
 	struct wlr_box geo = c->geom;
 	c->animainit_geom.width = geo.width * 1.2;
 	c->animainit_geom.height = geo.height * 1.2;
@@ -2126,8 +2118,8 @@ void client_set_pending_state(Client *c) {
 		c->animation.should_animate = true;
 	else if (c->animation.action == OVERVIEW &&
 			 c->animation.overview_enter_anim_set) {
-		/* Overview enter animation: force start once after setting the zoom;
-		 * later resizes must keep the running animation. */
+		/* Overview enter animation: force start once from the zoom start
+		 * geometry; later resizes must keep the running animation. */
 		c->animation.should_animate = true;
 		c->animation.overview_enter_anim_set = false;
 	} else if (c == server.grab_client ||
@@ -2301,18 +2293,11 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 		c->animainit_geom = c->geom;
 
 	if (!opts.skip_ov_enter_anim && c->mon->isoverview &&
-		c->animation.overining && !c->animation.overview_enter_anim_set) {
-		if (client_gesture_driven(c)) {
-			set_overview_enter_animation(c);
-			c->animation.overining = false;
-			c->animation.overview_enter_anim_set = true;
-		} else {
-			c->animation.overining = false;
-			if (c != c->mon->sel && c->animation.action == OVERVIEW) {
-				c->animation.overview_enter_anim_set = true;
-				set_overview_enter_animation(c);
-			}
-		}
+		c->animation.action == OVERVIEW && c->animation.overining &&
+		!c->animation.overview_enter_anim_set) {
+		c->animation.overining = false;
+		c->animation.overview_enter_anim_set = true;
+		set_overview_enter_animation(c);
 	}
 
 	client_set_pending_state(c);
@@ -2502,7 +2487,8 @@ bool client_set_focus_opacity(Client *c) {
 
 		if (client_step_focus_animation(c, linear_progress))
 			return true;
-	} else if (server.selected_monitor && c == server.selected_monitor->sel) {
+	} else if ((server.selected_monitor && c == server.selected_monitor->sel) ||
+			   c == server.grab_client) {
 		c->opacity_animation.running = false;
 		c->opacity_animation.current_opacity = c->focused_opacity;
 		memcpy(c->opacity_animation.current_border_color, border_color,

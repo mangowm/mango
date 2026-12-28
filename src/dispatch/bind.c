@@ -257,7 +257,7 @@ int32_t focus_direction(const Arg *arg) {
 		(arg->i == LEFT || arg->i == RIGHT)) {
 		Client *tab_target = tab_get_adjacent_member(sel, arg->i == RIGHT);
 		if (tab_target) {
-			client_focus(tab_target, 1, false);
+			client_focus(tab_target, (FocusOpts){.lift = true});
 			if (config.warpcursor)
 				pointer_warp_to_client(tab_target);
 			return 0;
@@ -285,7 +285,7 @@ int32_t focus_direction(const Arg *arg) {
 		}
 	}
 	if (c) {
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 		if (config.warpcursor)
 			pointer_warp_to_client(c);
 	} else {
@@ -317,7 +317,7 @@ int32_t focus_window_or_workspace(const Arg *arg) {
 	if (!server.selected_monitor->isoverview)
 		c = get_focused_stack_client(c, arg->tc);
 	if (c && c->mon == server.selected_monitor) {
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 		if (config.warpcursor)
 			pointer_warp_to_client(c);
 		return 0;
@@ -479,7 +479,7 @@ int32_t focus_last(const Arg *arg) {
 		return 0;
 
 	if ((int32_t)tc->tags > 0) {
-		client_focus(tc, 1, false);
+		client_focus(tc, (FocusOpts){.lift = true});
 		target = get_tags_first_tag(tc->tags);
 		client_switch_view(&(Arg){.ui = target}, true);
 	}
@@ -526,9 +526,9 @@ int32_t focus_monitor(const Arg *arg) {
 		server.selected_monitor->sel = NULL;
 		mango_seat_pointer_notify_clear_focus(server.seat);
 		mango_seat_keyboard_notify_clear_focus(server.seat);
-		client_focus(NULL, 0, false);
+		client_focus(NULL, (FocusOpts){0});
 	} else
-		client_focus(c, 1, false);
+		client_focus(c, (FocusOpts){.lift = true});
 
 	return 0;
 }
@@ -545,7 +545,7 @@ int32_t focus_stack(const Arg *arg) {
 	if (!tc)
 		return 0;
 
-	client_focus(tc, 1, false);
+	client_focus(tc, (FocusOpts){.lift = true});
 	if (config.warpcursor)
 		pointer_warp_to_client(tc);
 	return 0;
@@ -576,7 +576,7 @@ int32_t over_circle(const Arg *arg) {
 		if (!tc)
 			return 0;
 
-		client_focus(tc, 1, false);
+		client_focus(tc, (FocusOpts){.lift = true});
 
 		arrange(server.selected_monitor, true, false);
 		return 0;
@@ -749,7 +749,8 @@ int32_t smart_kill_client(const Arg *arg) {
 
 	c->tags = remaining_tags;
 	client_reparent_group(c);
-	client_focus(client_focus_top(server.selected_monitor), 1, false);
+	client_focus(client_focus_top(server.selected_monitor),
+				 (FocusOpts){.lift = true});
 	arrange(c->mon, false, false);
 	workspace_overview_client_tags_changed(c);
 	return 0;
@@ -948,7 +949,7 @@ int32_t restore_minimized(const Arg *arg) {
 	c->is_pending_open_animation = true;
 	client_set_floating(c, isfloating_before_scratchpad, true);
 	client_update_border_color(c);
-	client_focus(c, 1, false);
+	client_focus(c, (FocusOpts){.lift = true});
 	workspace_overview_client_tags_changed(c);
 	pointer_warp_to_client(c);
 	return 0;
@@ -1586,7 +1587,7 @@ int32_t tag_monitor(const Arg *arg) {
 	target = get_tags_first_tag(c->tags);
 
 	client_switch_view(&(Arg){.ui = target}, true);
-	client_focus(c, 1, false);
+	client_focus(c, (FocusOpts){.lift = true});
 	if (c->isfloating) {
 		resize(c, c->geom, (ResizeOpts){.interact = 1});
 	} else {
@@ -1651,7 +1652,8 @@ int32_t tag_silent(const Arg *arg) {
 	target_client->tags =
 		(arg->ui & TAG0_MASK) ? TAG0_MASK : (arg->ui & TAGMASK);
 	client_reparent_group(target_client);
-	client_focus(client_focus_top(server.selected_monitor), 1, false);
+	client_focus(client_focus_top(server.selected_monitor),
+				 (FocusOpts){.lift = true});
 	arrange(target_client->mon, false, false);
 	return 0;
 }
@@ -2050,7 +2052,8 @@ int32_t toggle_tag(const Arg *arg) {
 	if (newtags) {
 		sel->tags = newtags;
 		client_reparent_group(sel);
-		client_focus(client_focus_top(server.selected_monitor), 1, false);
+		client_focus(client_focus_top(server.selected_monitor),
+					 (FocusOpts){.lift = true});
 		arrange(server.selected_monitor, false, false);
 		workspace_overview_client_tags_changed(sel);
 	}
@@ -2075,7 +2078,7 @@ void toggle_view_on_monitor(const Arg *arg, Monitor *m) {
 		m->pertag->curtag = get_tags_first_tag_num(newtagset);
 		if (oldtag != m->pertag->curtag)
 			m->pertag->prevtag = oldtag;
-		client_focus(client_focus_top(m), 1, false);
+		client_focus(client_focus_top(m), (FocusOpts){.lift = true});
 		arrange(m, false, true);
 	}
 	printstatus(IPC_WATCH_ARRANGGE);
@@ -2333,7 +2336,8 @@ int32_t combo_view(const Arg *arg) {
 	if (server.tag_combo) {
 		server.selected_monitor->tagset[server.selected_monitor->seltags] |=
 			newtags;
-		client_focus(client_focus_top(server.selected_monitor), 1, false);
+		client_focus(client_focus_top(server.selected_monitor),
+					 (FocusOpts){.lift = true});
 		arrange(server.selected_monitor, false, false);
 	} else {
 		server.tag_combo = true;
@@ -2371,7 +2375,7 @@ int32_t zoom(const Arg *arg) {
 	wl_list_remove(&sel->link);
 	wl_list_insert(&server.clients, &sel->link);
 
-	client_focus(sel, 1, false);
+	client_focus(sel, (FocusOpts){.lift = true});
 	arrange(server.selected_monitor, false, false);
 	return 0;
 }
@@ -2484,15 +2488,9 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 				!client_surface(c)->mapped ||
 				!overview_client_on_current_tags(c, only_current, current_tags))
 				continue;
-			c->animation.overining = true;
+			c->animation.overining = !c->isglobal && !(c->tags & current_tags);
 			c->animation.overview_transition = true;
-			if (!m->ov_normal_mode)
-				/* Overview modes: finish the entry animation in the unified
-				 * rearrange after entering. */
-				c->animation.overview_enter_anim_set = true;
-			else
-				/* Hot-area entry: set zoom during view arrangement. */
-				c->animation.overview_enter_anim_set = false;
+			c->animation.overview_enter_anim_set = false;
 			overview_backup(c);
 		}
 	} else {
@@ -2514,20 +2512,13 @@ void set_overview(const Arg *arg, bool enter, Monitor *m) {
 
 	/* Finish the entry animation in one place for every overview mode. */
 	if (enter && !m->ov_normal_mode) {
-
-		Client *cc = NULL;
-		wl_list_for_each(cc, &server.clients, link) {
-			if (cc && cc->mon == m && !client_is_unmanaged(cc) &&
-				!client_is_x11_popup(cc) && !(cc->tags & TAG0_MASK))
-				cc->animation.overview_enter_anim_set = false;
-		}
 		arrange(m, true, false);
 	}
 	fix_mon_tagset_from_overview(m);
 	refresh_monitors_workspaces_status(m);
 
 	if (!enter && sel && (sel->tags & target)) {
-		client_focus(sel, 1, false);
+		client_focus(sel, (FocusOpts){.lift = true});
 	}
 
 	return;
