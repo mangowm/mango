@@ -20,7 +20,9 @@ void handle_ext_commit(struct wl_listener *listener, void *data);
 
 void goto_workspace(struct workspace *target);
 void toggle_workspace(struct workspace *target);
-const char *get_name_from_tag(uint32_t tag);
+const char *get_name_from_tag(uint32_t tag, Monitor *m);
+void set_tag_name(uint32_t tag, const char *name, Monitor *m);
+void update_tag_name_handles(uint32_t tag, Monitor *m);
 void destroy_workspace(struct workspace *workspace);
 void cleanup_workspaces_by_monitor(Monitor *m);
 void remove_workspace_by_tag(uint32_t tag, Monitor *m);

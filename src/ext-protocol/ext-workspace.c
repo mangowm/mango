@@ -39,12 +39,31 @@ void remove_workspace_by_tag(uint32_t tag, Monitor *m) {
 		}
 	}
 }
-const char *get_name_from_tag(uint32_t tag) {
+const char *get_name_from_tag(uint32_t tag, Monitor *m) {
 	if (tag == 0)
 		return "overview";
-	if (tag <= (uint32_t)config.tag_num)
-		return tags[tag - 1];
-	return NULL;
+	if (tag > (uint32_t)config.tag_num)
+		return NULL;
+	if (m && m->pertag && m->pertag->names[tag][0])
+		return m->pertag->names[tag];
+	return tags[tag - 1];
+}
+
+/* Push a monitor's current tag name to its ext-workspace handles. */
+void update_tag_name_handles(uint32_t tag, Monitor *m) {
+	struct workspace *w;
+
+	wl_list_for_each(w, &workspaces, link) {
+		if (w->tag == tag && w->m == m)
+			wlr_ext_workspace_handle_v1_set_name(w->ext_workspace,
+												 get_name_from_tag(tag, m));
+	}
+}
+
+/* Set the runtime name of a tag on one monitor; "" restores the preset. */
+void set_tag_name(uint32_t tag, const char *name, Monitor *m) {
+	snprintf(m->pertag->names[tag], TAG_NAME_MAX, "%s", name);
+	update_tag_name_handles(tag, m);
 }
 
 void destroy_workspace(struct workspace *workspace) {
@@ -63,7 +82,7 @@ void cleanup_workspaces_by_monitor(Monitor *m) {
 }
 
 void add_workspace_by_tag(int32_t tag, Monitor *m) {
-	const char *name = get_name_from_tag(tag);
+	const char *name = get_name_from_tag(tag, m);
 
 	struct workspace *workspace = ecalloc(1, sizeof(*workspace));
 	wl_list_append(&workspaces, &workspace->link);

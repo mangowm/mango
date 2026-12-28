@@ -146,6 +146,7 @@ bindr=Super,Super_L,spawn,rofi -show run
 
 | Command | Param | Description |
 | :--- | :--- | :--- |
+| `view` | `name[,monitor]` | View the tag with that name (see `tag_rule` `name` and `tag-rename`), on `monitor` if given. Without it, the selected monitor is searched first and then the others. The monitor that has the tag gets the focus. Does nothing if no tag has that name. Anything that is not a number or a mask is read as a name. |
 | `view` | `mask[,synctag]` | View tag(s). Accepts a [tag mask](/wm/bindings/keys#tag-mask-format). Additionally, `00` shows all tags, `-1` shows the previous tagset. Optional `synctag` (0/1) syncs the action to all monitors. |
 | `viewtoleft` | `[synctag]` | View previous tag. Optional `synctag` (0/1) syncs to all monitors. |
 | `viewtoright` | `[synctag]` | View next tag. Optional `synctag` (0/1) syncs to all monitors. |

@@ -244,6 +244,7 @@ typedef struct {
 	int32_t id;
 	bool id_wildcard;
 	char *layout_name;
+	char *name; // Tag name shown by bars and IPC
 	char *monitor_name;
 	char *monitor_make;
 	char *monitor_model;

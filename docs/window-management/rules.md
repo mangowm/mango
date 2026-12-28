@@ -193,6 +193,7 @@ tag_rule=id:*,Parameter:Values
 | `monitor_make` | string | monitor make | Match by monitor manufacturer |
 | `monitor_model` | string | monitor model | Match by monitor model |
 | `monitor_serial` | string | monitor serial | Match by monitor serial number |
+| `name` | string | any text | Tag name shown by bars (ext-workspace) and in IPC. No commas; up to 63 bytes |
 | `layout_name` | string | layout name | Layout name to set |
 | `no_render_border` | integer | `0` / `1` | Disable render border |
 | `open_as_floating` | integer | `0` / `1` | New open window will be floating|
@@ -218,6 +219,10 @@ tag_rule=id:1,monitor_name:eDP-1,layout_name:scroller
 tag_rule=id:2,monitor_name:eDP-1,layout_name:scroller
 
 # Persistent tags (1-4) with layout assignment
+# Name tags (per monitor with monitor_name); can be changed at runtime with
+# `mmsg dispatch tag-rename,<tag>,<name>[,<monitor>]`
+tag_rule=id:1,name:web
+tag_rule=id:2,name:dev
 tag_rule=id:1,no_hide:1,layout_name:scroller
 tag_rule=id:2,no_hide:1,layout_name:scroller
 tag_rule=id:3,monitor_name:eDP-1,no_hide:1,layout_name:scroller
