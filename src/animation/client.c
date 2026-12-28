@@ -2487,7 +2487,8 @@ bool client_set_focus_opacity(Client *c) {
 
 		if (client_step_focus_animation(c, linear_progress))
 			return true;
-	} else if (server.selected_monitor && c == server.selected_monitor->sel) {
+	} else if ((server.selected_monitor && c == server.selected_monitor->sel) ||
+			   c == server.grab_client) {
 		c->opacity_animation.running = false;
 		c->opacity_animation.current_opacity = c->focused_opacity;
 		memcpy(c->opacity_animation.current_border_color, border_color,
