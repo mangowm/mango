@@ -813,7 +813,7 @@ void client_drag_place_tile_on(Client *c, Client *closest) {
 			client_set_floating(c, 0, false);
 			return;
 		}
-		if (layout->id == RIGHT_TILE) {
+		if (layout->id == RIGHT_TILE || layout->id == RIGHT_DECK) {
 			if (closest->drop_direction == LEFT) {
 				wl_list_safe_reinsert_next(&closest->link, &c->link);
 			} else if (closest->drop_direction == RIGHT) {

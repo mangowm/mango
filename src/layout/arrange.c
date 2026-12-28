@@ -273,8 +273,8 @@ void resize_tile_master_horizontal(Client *gc, bool isdrag, int32_t offsetx,
 						}
 					}
 				} else {
-					/* TILE / RIGHT_TILE / DECK: all stack windows share one
-					 * ratio group. */
+					/* TILE / RIGHT_TILE / DECK / RIGHT_DECK: all stack windows
+					 * share one ratio group. */
 					float cur_other_sum = 1.0f - gc->stack_inner_per;
 					float new_other_sum = 1.0f - new_stack_inner_per;
 					if (cur_other_sum > 0.001f) {
