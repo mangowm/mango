@@ -4462,7 +4462,8 @@ uint32_t generate_client_id(void) { return ++server.next_client_id; }
 
 bool client_gesture_driven(const Client *c) {
 	return server.gesture_drive_active && c &&
-		   c->mon == server.gesture_drive_mon;
+		   c->mon == server.gesture_drive_mon &&
+		   !(c->is_in_scratchpad && c->isminimized);
 }
 
 /* Single place judging whether a window's nodes should be enabled.
