@@ -303,13 +303,13 @@ struct fx_corner_radii set_client_corner_location(Client *c) {
 bool is_horizontal_stack_layout(Monitor *m) {
 	uint32_t tag = get_mon_curtag(m);
 	return m->pertag->ltidxs[tag]->id == TILE ||
-		   m->pertag->ltidxs[tag]->id == DECK ||
-		   m->pertag->ltidxs[tag]->id == RIGHT_DECK;
+		   m->pertag->ltidxs[tag]->id == DECK;
 }
 
 bool is_horizontal_right_stack_layout(Monitor *m) {
 	uint32_t tag = get_mon_curtag(m);
-	return m->pertag->ltidxs[tag]->id == RIGHT_TILE;
+	return m->pertag->ltidxs[tag]->id == RIGHT_TILE ||
+		   m->pertag->ltidxs[tag]->id == RIGHT_DECK;
 }
 
 int32_t is_special_animation_rule(Client *c) {
