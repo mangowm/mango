@@ -60,6 +60,9 @@ bool trackpad_enabled(void) { return !config.disable_trackpad; }
 
 static bool gesture_binding_matches(const GestureBinding *g, uint32_t motion,
 									uint32_t fingers) {
+	if (server.session_locked)
+		return false;
+
 	uint32_t mods = keyboard_hard_modifiers();
 
 	return (g->iscommonmode ||
@@ -323,6 +326,9 @@ static bool swipe_func_drivable(FuncType func, const Arg *arg, uint32_t motion,
 
 static bool swipe_find_binding(uint32_t motion, uint32_t fingers,
 							   const GestureBinding **out) {
+	if (server.session_locked)
+		return false;
+
 	uint32_t mods = keyboard_hard_modifiers();
 
 	for (int32_t ji = 0; ji < config.gesture_bindings_count; ji++) {
