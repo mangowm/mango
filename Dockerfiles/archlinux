@@ -1,0 +1,26 @@
+# vim: ft=Dockerfile
+
+FROM archlinux:base-devel
+
+RUN pacman -Syu --noconfirm && \
+    pacman -S --noconfirm \
+        base-devel \
+        git \
+        meson \
+        scdoc \
+        wayland \
+        wayland-protocols \
+        wlroots0.20 \
+        scenefx \
+        libdrm \
+        libinput \
+        libxkbcommon \
+        libxcb \
+        xcb-util-wm \
+        pcre2 \
+        pixman \
+        cjson \
+        pango \
+        cairo \
+        mesa && \
+    sed -Ei 's/#(en_(US|GB)\.UTF)/\1/' /etc/locale.gen && locale-gen
