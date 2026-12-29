@@ -61,10 +61,12 @@ overview instead of the standard overview.
 | `overview_gap_outer` | integer | `30` | Gap between the card grid and the monitor edges. Range: 0–1000. |
 | `animation_duration_overview` | integer | `300` | Enter and exit animation duration in milliseconds. Range: 0–50000. |
 | `animation_curve_overview` | string | Same as `animation_curve_tag` | Enter and exit animation curve. Accepts a named easing or cubic-bezier value. |
-| `enable_hotarea` | integer | `0` | Enter the standard overview when the pointer enters the configured corner (`0`: disabled, `1`: enabled). |
 | `hotarea_size` | integer | `10` | Width and height of the hot-area trigger in pixels. Range: 1–1000. |
-| `hotarea_corner` | integer | `2` | Trigger corner: `0` top-left, `1` top-right, `2` bottom-left, `3` bottom-right. |
-| `hotarea_disable_on_fullscreen` | integer | `1` | Do not trigger the hot area while a fullscreen window is focused (`0`: disabled, `1`: enabled). |
+| `hotarea_top_left` | dispatch | unset | Action to run when the pointer enters the top-left corner. Uses the same `COMMAND[,PARAMETERS]` format as the end of a `bind`. No action is run when unset. |
+| `hotarea_top_right` | dispatch | unset | Action to run when the pointer enters the top-right corner. Uses the same format as `hotarea_top_left`. |
+| `hotarea_bottom_left` | dispatch | unset | Action to run when the pointer enters the bottom-left corner. Uses the same format as `hotarea_top_left`. |
+| `hotarea_bottom_right` | dispatch | unset | Action to run when the pointer enters the bottom-right corner. Uses the same format as `hotarea_top_left`. |
+| `hotarea_disable_on_fullscreen` | integer | `1` | Do not trigger any hot area while a fullscreen window is focused (`0`: disabled, `1`: enabled). |
 
 ```ini
 overview_gap_inner=5
@@ -72,10 +74,11 @@ overview_gap_outer=30
 animation_duration_overview=300
 animation_curve_overview=0.46,1.0,0.29,0.99
 
-enable_hotarea=1
 hotarea_size=10
-hotarea_corner=2
 hotarea_disable_on_fullscreen=1
+
+# Optional hot-corner actions
+# hotarea_bottom_left=toggleworkspaceoverview,all
 ```
 
 ## Jump Mode
