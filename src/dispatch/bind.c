@@ -1068,16 +1068,22 @@ int32_t switch_proportion_preset(const Arg *arg) {
 
 	for (int32_t i = 0; i < config.scroller_proportion_preset_count; i++) {
 		if (config.scroller_proportion_preset[i] == current_proportion) {
-			if (i == config.scroller_proportion_preset_count - 1)
-				target_proportion = config.scroller_proportion_preset[0];
-			else
-				target_proportion = config.scroller_proportion_preset[i + 1];
+			if (arg->i == NEXT) {
+				i = (i + 1) % config.scroller_proportion_preset_count;
+			} else {
+				i = (i - 1 + config.scroller_proportion_preset_count) %
+					config.scroller_proportion_preset_count;
+			}
+			target_proportion = config.scroller_proportion_preset[i];
 			break;
 		}
 	}
 
 	if (target_proportion == 0.0f)
-		target_proportion = config.scroller_proportion_preset[0];
+		target_proportion =
+			config.scroller_proportion_preset
+				[arg->i == NEXT ? 0
+								: config.scroller_proportion_preset_count - 1];
 
 	if (node)
 		node->scroller_proportion = target_proportion;
