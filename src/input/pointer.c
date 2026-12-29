@@ -393,11 +393,30 @@ pointer_confine_client(struct wlr_pointer_constraint_v1 **constraint_out) {
 	return NULL;
 }
 
-void toggle_hotarea(int32_t x_root, int32_t y_root) {
-	// Computes the hot-area coordinates in the lower-left corner; supports
-	// multiple monitors.
-	Arg arg = {0};
+static int32_t hotarea_at_position(const Monitor *m, int32_t x_root,
+								   int32_t y_root) {
+	int32_t right = m->m.x + m->m.width;
+	int32_t bottom = m->m.y + m->m.height;
+	if (x_root < m->m.x || x_root > right || y_root < m->m.y || y_root > bottom)
+		return -1;
 
+	int32_t left_edge = m->m.x + config.hotarea_size;
+	int32_t right_edge = right - config.hotarea_size;
+	int32_t top_edge = m->m.y + config.hotarea_size;
+	int32_t bottom_edge = bottom - config.hotarea_size;
+
+	if (x_root < left_edge && y_root < top_edge)
+		return TOP_LEFT;
+	if (x_root > right_edge && y_root < top_edge)
+		return TOP_RIGHT;
+	if (x_root < left_edge && y_root > bottom_edge)
+		return BOTTOM_LEFT;
+	if (x_root > right_edge && y_root > bottom_edge)
+		return BOTTOM_RIGHT;
+	return -1;
+}
+
+void toggle_hotarea(int32_t x_root, int32_t y_root) {
 	// At startup selected_monitor may be NULL while the mouse is already in the
 	// hot area, so this must be checked to avoid a crash.
 	if (!server.selected_monitor)
@@ -406,83 +425,45 @@ void toggle_hotarea(int32_t x_root, int32_t y_root) {
 	if (server.grab_client)
 		return;
 
+	Monitor *m = server.selected_monitor;
 	if (config.hotarea_disable_on_fullscreen == 1) {
-		Client *focused = server.selected_monitor->sel;
-		if (focused && focused->isfullscreen &&
-			VISIBLEON(focused, server.selected_monitor)) {
-			server.selected_monitor->is_in_hotarea = 0;
+		Client *focused = m->sel;
+		if (focused && focused->isfullscreen && VISIBLEON(focused, m)) {
+			m->is_in_hotarea = 0;
 			return;
 		}
 	}
 
-	// Computes different hot-area coordinates for each hot corner.
-	int32_t hx, hy;
+	int32_t corner = hotarea_at_position(m, x_root, y_root);
+	if (corner < 0) {
+		m->is_in_hotarea = 0;
+		return;
+	}
 
-	switch (config.hotarea_corner) {
-	case BOTTOM_RIGHT: // Bottom-right corner
-		hx = server.selected_monitor->m.x + server.selected_monitor->m.width -
-			 config.hotarea_size;
-		hy = server.selected_monitor->m.y + server.selected_monitor->m.height -
-			 config.hotarea_size;
+	if (m->is_in_hotarea)
+		return;
+
+	const BindingAction *action = NULL;
+	switch (corner) {
+	case TOP_LEFT:
+		action = &config.hotarea_top_left;
 		break;
-	case TOP_LEFT: // Top-left corner
-		hx = server.selected_monitor->m.x + config.hotarea_size;
-		hy = server.selected_monitor->m.y + config.hotarea_size;
+	case TOP_RIGHT:
+		action = &config.hotarea_top_right;
 		break;
-	case TOP_RIGHT: // Top-right corner
-		hx = server.selected_monitor->m.x + server.selected_monitor->m.width -
-			 config.hotarea_size;
-		hy = server.selected_monitor->m.y + config.hotarea_size;
+	case BOTTOM_LEFT:
+		action = &config.hotarea_bottom_left;
 		break;
-	case BOTTOM_LEFT: // Bottom-left corner (default)
-	default:
-		hx = server.selected_monitor->m.x + config.hotarea_size;
-		hy = server.selected_monitor->m.y + server.selected_monitor->m.height -
-			 config.hotarea_size;
+	case BOTTOM_RIGHT:
+		action = &config.hotarea_bottom_right;
 		break;
 	}
 
-	// Checks whether the pointer is inside the hot area.
-	int in_hotarea = 0;
+	if (!action || !action->func)
+		return;
 
-	switch (config.hotarea_corner) {
-	case BOTTOM_RIGHT: // Bottom-right corner
-		in_hotarea = (y_root > hy && x_root > hx &&
-					  x_root <= (server.selected_monitor->m.x +
-								 server.selected_monitor->m.width) &&
-					  y_root <= (server.selected_monitor->m.y +
-								 server.selected_monitor->m.height));
-		break;
-	case TOP_LEFT: // Top-left corner
-		in_hotarea = (y_root < hy && x_root < hx &&
-					  x_root >= server.selected_monitor->m.x &&
-					  y_root >= server.selected_monitor->m.y);
-		break;
-	case TOP_RIGHT: // Top-right corner
-		in_hotarea = (y_root < hy && x_root > hx &&
-					  x_root <= (server.selected_monitor->m.x +
-								 server.selected_monitor->m.width) &&
-					  y_root >= server.selected_monitor->m.y);
-		break;
-	case BOTTOM_LEFT: // Bottom-left corner (default)
-	default:
-		in_hotarea = (y_root > hy && x_root < hx &&
-					  x_root >= server.selected_monitor->m.x &&
-					  y_root <= (server.selected_monitor->m.y +
-								 server.selected_monitor->m.height));
-		break;
-	}
-
-	if (config.enable_hotarea == 1 &&
-		server.selected_monitor->is_in_hotarea == 0 && in_hotarea) {
-		/* Hot-area entry: uses the normal grid layout. */
-		server.selected_monitor->ov_normal_mode = 1;
-		toggle_overview(&arg);
-		server.selected_monitor->is_in_hotarea = 1;
-	} else if (config.enable_hotarea == 1 &&
-			   server.selected_monitor->is_in_hotarea == 1 && !in_hotarea) {
-		server.selected_monitor->is_in_hotarea = 0;
-	}
+	m->is_in_hotarea = 1;
+	action->func(&action->arg);
 }
 
 static bool handle_axis_bindings(struct wlr_pointer_axis_event *event,

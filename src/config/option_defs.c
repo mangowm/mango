@@ -138,6 +138,15 @@ static void set_bezier_curve(AnimationCurve *curve, double x1, double y1,
 	curve->bezier[3] = y2;
 }
 
+static void clear_action_arg(Arg *arg) {
+	free(arg->v);
+	free(arg->v2);
+	free(arg->v3);
+	arg->v = NULL;
+	arg->v2 = NULL;
+	arg->v3 = NULL;
+}
+
 bool parse_option(Config *config, char *key, char *value, int line_number) {
 	if (strcmp(key, "key_mode") == 0) {
 		snprintf(config->keymode, sizeof(config->keymode), "%.27s", value);
@@ -616,10 +625,29 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->dwindle_split_ratio = atof(value);
 	} else if (strcmp(key, "hotarea_size") == 0) {
 		config->hotarea_size = atoi(value);
-	} else if (strcmp(key, "hotarea_corner") == 0) {
-		config->hotarea_corner = atoi(value);
-	} else if (strcmp(key, "enable_hotarea") == 0) {
-		config->enable_hotarea = atoi(value);
+	} else if (strcmp(key, "hotarea_top_left") == 0 ||
+			   strcmp(key, "hotarea_top_right") == 0 ||
+			   strcmp(key, "hotarea_bottom_left") == 0 ||
+			   strcmp(key, "hotarea_bottom_right") == 0) {
+		BindingAction *action = &config->hotarea_top_left;
+		if (strcmp(key, "hotarea_top_right") == 0)
+			action = &config->hotarea_top_right;
+		else if (strcmp(key, "hotarea_bottom_left") == 0)
+			action = &config->hotarea_bottom_left;
+		else if (strcmp(key, "hotarea_bottom_right") == 0)
+			action = &config->hotarea_bottom_right;
+
+		BindingAction parsed = {0};
+		if (!parse_dispatch_action(value, &parsed)) {
+			mango_error(false, WLR_ERROR,
+						"Unknown dispatch in %s: "
+						"\033[1m\033[31m%s\033[0m\n",
+						key, value);
+			return false;
+		}
+
+		clear_action_arg(&action->arg);
+		*action = parsed;
 	} else if (strcmp(key, "hotarea_disable_on_fullscreen") == 0) {
 		config->hotarea_disable_on_fullscreen = atoi(value);
 	} else if (strcmp(key, "overview_gap_inner") == 0) {
@@ -2593,8 +2621,6 @@ void set_value_default() {
 	config.numlockon = 0;
 	config.capslock = 0;
 	config.hotarea_size = 10;
-	config.hotarea_corner = BOTTOM_LEFT;
-	config.enable_hotarea = 0;
 	config.hotarea_disable_on_fullscreen = 1;
 	config.smartgaps = 0;
 	config.monocle_tab_mode = 1;
@@ -2969,8 +2995,6 @@ void override_config(void) {
 	config.dwindle_split_ratio =
 		CLAMP_FLOAT(config.dwindle_split_ratio, 0.05f, 0.95f);
 	config.hotarea_size = CLAMP_INT(config.hotarea_size, 1, 1000);
-	config.hotarea_corner = CLAMP_INT(config.hotarea_corner, 0, 3);
-	config.enable_hotarea = CLAMP_INT(config.enable_hotarea, 0, 1);
 	config.hotarea_disable_on_fullscreen =
 		CLAMP_INT(config.hotarea_disable_on_fullscreen, 0, 1);
 	config.overviewgappi = CLAMP_INT(config.overviewgappi, 0, 1000);

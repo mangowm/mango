@@ -567,6 +567,50 @@ char *combine_args_until_empty(char *values[], int count) {
 	return combined;
 }
 
+static void clear_dispatch_action_strings(Arg *arg) {
+	free(arg->v);
+	free(arg->v2);
+	free(arg->v3);
+	arg->v = NULL;
+	arg->v2 = NULL;
+	arg->v3 = NULL;
+}
+
+bool parse_dispatch_action(const char *value, BindingAction *action) {
+	if (!action)
+		return false;
+
+	BindingAction parsed = {0};
+	if (!value || value[0] == '\0') {
+		*action = parsed;
+		return true;
+	}
+
+	char func_name[256] = "";
+	char arg_value[5][256] = {"0", "0", "0", "0", "0"};
+	int matched =
+		sscanf(value, "%255[^,],%255[^,],%255[^,],%255[^,],%255[^,],%255[^\n]",
+			   func_name, arg_value[0], arg_value[1], arg_value[2],
+			   arg_value[3], arg_value[4]);
+	if (matched < 1)
+		return false;
+
+	trim_whitespace(func_name);
+	for (int i = 0; i < 5; i++)
+		trim_whitespace(arg_value[i]);
+
+	parsed.func =
+		parse_func_name(func_name, &parsed.arg, arg_value[0], arg_value[1],
+						arg_value[2], arg_value[3], arg_value[4]);
+	if (!parsed.func) {
+		clear_dispatch_action_strings(&parsed.arg);
+		return false;
+	}
+
+	*action = parsed;
+	return true;
+}
+
 FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 						 char *arg_value2, char *arg_value3, char *arg_value4,
 						 char *arg_value5) {

@@ -6,6 +6,15 @@
 #include "mango/common/log.h"
 #include "mango/common/server.h"
 
+static void free_action_arg(Arg *arg) {
+	free(arg->v);
+	free(arg->v2);
+	free(arg->v3);
+	arg->v = NULL;
+	arg->v2 = NULL;
+	arg->v3 = NULL;
+}
+
 void free_circle_layout(Config *config) {
 	if (config->circle_layout) {
 		// Frees each string.
@@ -25,6 +34,11 @@ void free_circle_layout(Config *config) {
 void free_config(void) {
 	// Frees memory.
 	int32_t i;
+
+	free_action_arg(&config.hotarea_top_left.arg);
+	free_action_arg(&config.hotarea_top_right.arg);
+	free_action_arg(&config.hotarea_bottom_left.arg);
+	free_action_arg(&config.hotarea_bottom_right.arg);
 
 	// Frees window_rules.
 	if (config.window_rules) {

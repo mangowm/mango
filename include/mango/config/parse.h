@@ -153,6 +153,11 @@ typedef struct {
 } KeyBinding;
 
 typedef struct {
+	FuncType func;
+	Arg arg;
+} BindingAction;
+
+typedef struct {
 	const char *id;
 	const char *title;
 	int32_t is_once;
@@ -450,8 +455,10 @@ typedef struct {
 	float dwindle_split_ratio;
 
 	int32_t hotarea_size;
-	int32_t hotarea_corner;
-	int32_t enable_hotarea;
+	BindingAction hotarea_top_left;
+	BindingAction hotarea_top_right;
+	BindingAction hotarea_bottom_left;
+	BindingAction hotarea_bottom_right;
 	int32_t hotarea_disable_on_fullscreen;
 
 	int32_t overviewgappi;
@@ -811,6 +818,7 @@ void set_env_display();
 FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 						 char *arg_value2, char *arg_value3, char *arg_value4,
 						 char *arg_value5);
+bool parse_dispatch_action(const char *value, BindingAction *action);
 bool check_simple_binding_conflicts(void *arr, size_t count, size_t elem_size,
 									bool (*same_key)(const void *,
 													 const void *),
