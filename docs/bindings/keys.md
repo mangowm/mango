@@ -163,6 +163,7 @@ bindr=Super,Super_L,spawn,rofi -show run
 | `comboview` | `mask` | View multiple tags simultaneously. Accepts a [tag mask](/wm/bindings/keys#tag-mask-format) (typically built by pressing keys, e.g., `1|3`). |
 | `focusmon` | `left/right/up/down/next/prev/monitor_spec` | Focus monitor by direction, by cycling to the next or previous monitor (`next`/`prev`), or by [monitor spec](/wm/configuration/monitors#monitor-spec-format). |
 | `tagmon` | `left/right/up/down/next/prev/monitor_spec,[keeptag]` | Move window to monitor by direction, by cycling to the next or previous monitor (`next`/`prev`), or by [monitor spec](/wm/configuration/monitors#monitor-spec-format). `keeptag` is 0 or 1. |
+| `tagmonsilent` | `left/right/up/down/next/prev/monitor_spec,[keeptag]` | Same as `tagmon`, but the focus stays on the current monitor instead of following the window. Accepts the same targets and `keeptag` values as `tagmon`. |
 
 #### Tag Mask Format
 
