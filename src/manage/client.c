@@ -304,31 +304,42 @@ const char *client_get_title(Client *c) {
 	return c->surface.xdg->toplevel->title ? c->surface.xdg->toplevel->title
 										   : "broken";
 }
+
+/* Window role and parent-child relationship, independent of size constraints.
+ */
+int32_t client_is_tool_window(Client *c) {
+#ifdef XWAYLAND
+	if (client_is_x11(c)) {
+		struct wlr_xwayland_surface *surface = c->surface.xwayland;
+
+		if (surface->modal)
+			return 1;
+
+		return wlr_xwayland_surface_has_window_type(
+				   surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
+			   wlr_xwayland_surface_has_window_type(
+				   surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH) ||
+			   wlr_xwayland_surface_has_window_type(
+				   surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_TOOLBAR) ||
+			   wlr_xwayland_surface_has_window_type(
+				   surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_UTILITY);
+	}
+#endif
+
+	return c->surface.xdg->toplevel->parent != NULL;
+}
+
 int32_t client_is_float_type(Client *c) {
 	struct wlr_xdg_toplevel *toplevel;
 	struct wlr_xdg_toplevel_state state;
+
+	if (client_is_tool_window(c))
+		return 1;
 
 #ifdef XWAYLAND
 	if (client_is_x11(c)) {
 		struct wlr_xwayland_surface *surface = c->surface.xwayland;
 		xcb_size_hints_t *size_hints = surface->size_hints;
-
-		if (!size_hints)
-			return 0;
-
-		if (surface->modal)
-			return 1;
-
-		if (wlr_xwayland_surface_has_window_type(
-				surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
-			wlr_xwayland_surface_has_window_type(
-				surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH) ||
-			wlr_xwayland_surface_has_window_type(
-				surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_TOOLBAR) ||
-			wlr_xwayland_surface_has_window_type(
-				surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_UTILITY)) {
-			return 1;
-		}
 
 		return size_hints && size_hints->min_width > 0 &&
 			   size_hints->min_height > 0 &&
@@ -339,9 +350,9 @@ int32_t client_is_float_type(Client *c) {
 
 	toplevel = c->surface.xdg->toplevel;
 	state = toplevel->current;
-	return toplevel->parent || (state.min_width != 0 && state.min_height != 0 &&
-								(state.min_width == state.max_width ||
-								 state.min_height == state.max_height));
+	return state.min_width != 0 && state.min_height != 0 &&
+		   (state.min_width == state.max_width ||
+			state.min_height == state.max_height);
 }
 int32_t client_is_rendered_on_mon(Client *c, Monitor *m) {
 	/* This is needed for when you don't want to check formal assignment,
@@ -774,12 +785,7 @@ static enum client_focus_mode client_get_focus_mode(Client *c) {
 		case WLR_ICCCM_INPUT_MODEL_LOCAL:
 			return CLIENT_FOCUS_ALWAYS;
 		case WLR_ICCCM_INPUT_MODEL_GLOBAL:
-			if (!wlr_xwayland_surface_has_window_type(
-					surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NORMAL) &&
-				!wlr_xwayland_surface_has_window_type(
-					surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG))
-				return CLIENT_FOCUS_NEVER;
-			if (!client_is_float_type(c))
+			if (!client_is_tool_window(c))
 				return CLIENT_FOCUS_ALWAYS;
 			return client_should_ignore_focus(c) ? CLIENT_FOCUS_NEVER
 												 : CLIENT_FOCUS_ALWAYS;
