@@ -316,6 +316,7 @@ void client_surface_get_source_box(struct wlr_surface *surface,
 Client *client_get_parent(Client *c);
 int32_t client_has_children(Client *c);
 const char *client_get_title(Client *c);
+int32_t client_is_tool_window(Client *c);
 int32_t client_is_float_type(Client *c);
 int32_t client_is_rendered_on_mon(Client *c, Monitor *m);
 int32_t client_is_unmanaged(Client *c);
