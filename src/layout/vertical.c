@@ -1,6 +1,7 @@
 #include "mango/layout/vertical.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
+#include "mango/layout/arrange.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
 #include "mango/manage/tab.h"
@@ -389,17 +390,17 @@ void vertical_fair(Monitor *m) {
 		cur_gappiv = cur_gappih = cur_gappov = cur_gappoh = 0;
 	}
 
-	int32_t rows;
-	for (rows = 0; rows <= n; rows++) {
-		if (rows * rows >= n)
-			break;
-	}
+	// Computes grid row/column counts (vertical_fair_limit caps the screen
+	// axis).
+	int32_t cols = 0, rows = 0;
+	fair_grid_dims(n, true, config.vertical_fair_limit_axis,
+				   config.vertical_fair_limit, &cols, &rows);
 
 	int32_t base_cols = n / rows;
 	int32_t remainder = n % rows;
 	int32_t first_group_rows = rows - remainder;
 	int32_t first_group_count = first_group_rows * base_cols;
-	int32_t max_cols = base_cols + (remainder > 0 ? 1 : 0);
+	int32_t max_cols = cols;
 
 	Client **arr = calloc(n, sizeof(*arr));
 	float *row_pers = calloc(rows, sizeof(*row_pers));

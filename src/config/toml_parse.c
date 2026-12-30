@@ -222,7 +222,9 @@ static bool toml_join_element(void *ctx, const char *elem) {
 static bool toml_key_joins_array(const char *key) {
 	return strncmp(key, "animation_curve_", 16) == 0 ||
 		   strcmp(key, "scroller_proportion_preset") == 0 ||
-		   strcmp(key, "circle_layout") == 0;
+		   strcmp(key, "circle_layout") == 0 ||
+		   strcmp(key, "fair_limit") == 0 ||
+		   strcmp(key, "vertical_fair_limit") == 0;
 }
 
 static bool toml_apply_value(Config *config, const char *key, const char *raw,

@@ -138,6 +138,54 @@ static void set_bezier_curve(AnimationCurve *curve, double x1, double y1,
 	curve->bezier[3] = y2;
 }
 
+/* fair_limit / vertical_fair_limit: "none" or "cols,<n>" / "rows,<n>". */
+static bool parse_fair_limit(const char *key, const char *value,
+							 FairLimitAxis *axis, int32_t *limit) {
+	if (!value)
+		return false;
+
+	char *copy = strdup(value);
+	if (!copy)
+		return false;
+
+	char *axis_token = strtok(copy, ",");
+	char *limit_token = strtok(NULL, ",");
+	char *extra_token = strtok(NULL, ",");
+
+	bool ok = false;
+	if (axis_token && !extra_token) {
+		trim_whitespace(axis_token);
+		if (limit_token)
+			trim_whitespace(limit_token);
+
+		if (strcmp(axis_token, "none") == 0 && limit_token == NULL) {
+			*axis = FAIR_LIMIT_NONE;
+			*limit = 0;
+			ok = true;
+		} else if (limit_token != NULL && (strcmp(axis_token, "cols") == 0 ||
+										   strcmp(axis_token, "rows") == 0)) {
+			char *end = NULL;
+			long parsed = strtol(limit_token, &end, 10);
+			if (end != limit_token && *end == '\0' && parsed >= 1 &&
+				parsed <= 99) {
+				*axis = (strcmp(axis_token, "cols") == 0) ? FAIR_LIMIT_COLS
+														  : FAIR_LIMIT_ROWS;
+				*limit = (int32_t)parsed;
+				ok = true;
+			}
+		}
+	}
+
+	if (!ok)
+		mango_error(false, WLR_ERROR,
+					"Invalid %s format: \033[1m\033[31m%s\033[0m "
+					"(expected none, cols,<1-99> or rows,<1-99>)\n",
+					key, value);
+
+	free(copy);
+	return ok;
+}
+
 static void clear_action_arg(Arg *arg) {
 	free(arg->v);
 	free(arg->v2);
@@ -623,6 +671,14 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->dwindle_manual_split = atoi(value);
 	} else if (strcmp(key, "dwindle_split_ratio") == 0) {
 		config->dwindle_split_ratio = atof(value);
+	} else if (strcmp(key, "fair_limit") == 0) {
+		if (!parse_fair_limit(key, value, &config->fair_limit_axis,
+							  &config->fair_limit))
+			return false;
+	} else if (strcmp(key, "vertical_fair_limit") == 0) {
+		if (!parse_fair_limit(key, value, &config->vertical_fair_limit_axis,
+							  &config->vertical_fair_limit))
+			return false;
 	} else if (strcmp(key, "hotarea_size") == 0) {
 		config->hotarea_size = atoi(value);
 	} else if (strcmp(key, "hotarea_top_left") == 0 ||
@@ -2617,6 +2673,11 @@ void set_value_default() {
 	config.dwindle_manual_split = 0;
 	config.dwindle_split_ratio = 0.5f;
 
+	config.fair_limit_axis = FAIR_LIMIT_NONE;
+	config.fair_limit = 0;
+	config.vertical_fair_limit_axis = FAIR_LIMIT_NONE;
+	config.vertical_fair_limit = 0;
+
 	config.log_level = WLR_ERROR;
 	config.numlockon = 0;
 	config.capslock = 0;
@@ -2994,6 +3055,17 @@ void override_config(void) {
 	config.dwindle_manual_split = CLAMP_INT(config.dwindle_manual_split, 0, 1);
 	config.dwindle_split_ratio =
 		CLAMP_FLOAT(config.dwindle_split_ratio, 0.05f, 0.95f);
+	if (config.fair_limit_axis == FAIR_LIMIT_NONE) {
+		config.fair_limit = 0;
+	} else {
+		config.fair_limit = CLAMP_INT(config.fair_limit, 1, 99);
+	}
+	if (config.vertical_fair_limit_axis == FAIR_LIMIT_NONE) {
+		config.vertical_fair_limit = 0;
+	} else {
+		config.vertical_fair_limit =
+			CLAMP_INT(config.vertical_fair_limit, 1, 99);
+	}
 	config.hotarea_size = CLAMP_INT(config.hotarea_size, 1, 1000);
 	config.hotarea_disable_on_fullscreen =
 		CLAMP_INT(config.hotarea_disable_on_fullscreen, 0, 1);

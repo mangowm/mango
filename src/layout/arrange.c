@@ -504,6 +504,41 @@ void resize_tile_dwindle(Client *gc, bool isdrag, int32_t offsetx,
 	dwindle_resize_client(gc->mon, gc);
 }
 
+void fair_grid_dims(int32_t n, bool vertical_primary, FairLimitAxis limit_axis,
+					int32_t limit, int32_t *cols, int32_t *rows) {
+	int32_t grid_cols = 0, grid_rows = 0;
+
+	if (n <= 0) {
+		*cols = 0;
+		*rows = 0;
+		return;
+	}
+
+	// Balanced grid: cols * rows >= n, the primary axis is ceil(sqrt(n)).
+	for (grid_cols = 0; grid_cols <= n; grid_cols++) {
+		if (grid_cols * grid_cols >= n)
+			break;
+	}
+	if (vertical_primary) {
+		grid_rows = grid_cols;
+		grid_cols = (n + grid_rows - 1) / grid_rows;
+	} else {
+		grid_rows = (n + grid_cols - 1) / grid_cols;
+	}
+
+	if (limit_axis == FAIR_LIMIT_COLS && limit > 0 && limit < grid_cols) {
+		grid_cols = limit;
+		grid_rows = (n + grid_cols - 1) / grid_cols;
+	} else if (limit_axis == FAIR_LIMIT_ROWS && limit > 0 &&
+			   limit < grid_rows) {
+		grid_rows = limit;
+		grid_cols = (n + grid_rows - 1) / grid_rows;
+	}
+
+	*cols = grid_cols;
+	*rows = grid_rows;
+}
+
 void resize_tile_grid_fair(Client *gc, bool isdrag, int32_t offsetx,
 						   int32_t offsety) {
 	if (!gc || gc->isfullscreen || gc->ismaximizescreen)
@@ -654,11 +689,10 @@ void resize_tile_grid_fair(Client *gc, bool isdrag, int32_t offsetx,
 			// head is a misplaced window.
 			if (current_layout && current_layout->id == VERTICAL_FAIR) {
 				int32_t n_tiling = m->visible_tiling_clients;
-				int32_t l_rows;
-				for (l_rows = 0; l_rows <= n_tiling; l_rows++) {
-					if (l_rows * l_rows >= n_tiling)
-						break;
-				}
+				int32_t l_cols = 0, l_rows = 0;
+				fair_grid_dims(n_tiling, true, config.vertical_fair_limit_axis,
+							   config.vertical_fair_limit, &l_cols, &l_rows);
+				(void)l_cols;
 				int32_t base_cols = n_tiling / l_rows;
 				// When the adjusted boundary is at an asymmetric locked column
 				// (e.g. between col 0 and col 1 with 3 windows).
@@ -729,11 +763,10 @@ void resize_tile_grid_fair(Client *gc, bool isdrag, int32_t offsetx,
 			// head is a misplaced window.
 			if (current_layout && current_layout->id == FAIR) {
 				int32_t n_tiling = m->visible_tiling_clients;
-				int32_t l_cols;
-				for (l_cols = 0; l_cols <= n_tiling; l_cols++) {
-					if (l_cols * l_cols >= n_tiling)
-						break;
-				}
+				int32_t l_cols = 0, l_rows = 0;
+				fair_grid_dims(n_tiling, false, config.fair_limit_axis,
+							   config.fair_limit, &l_cols, &l_rows);
+				(void)l_rows;
 				int32_t base_rows = n_tiling / l_cols;
 				// When the adjusted boundary is at an asymmetric locked row
 				// (e.g. between row 0 and row 1 with 3 windows).

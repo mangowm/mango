@@ -45,6 +45,12 @@ typedef enum WorkspaceOverviewScrollDirection {
 	WORKSPACE_OVERVIEW_SCROLL_VERTICAL,
 } WorkspaceOverviewScrollDirection;
 
+typedef enum FairLimitAxis {
+	FAIR_LIMIT_NONE = 0,
+	FAIR_LIMIT_COLS,
+	FAIR_LIMIT_ROWS,
+} FairLimitAxis;
+
 /*
  * Forward declarations for libwayland / wlroots / scenefx structs referenced by
  * module headers. Translation units that need the actual definitions include
