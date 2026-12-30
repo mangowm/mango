@@ -71,17 +71,6 @@ struct wlr_surface *client_surface(Client *c) {
 #endif
 	return c->surface.xdg->surface;
 }
-bool client_stay_focused_blocks(Client *incoming) {
-	Client *current =
-		server.selected_monitor ? server.selected_monitor->sel : NULL;
-	if (!incoming || !current || incoming == current || !current->stayfocused ||
-		current->iskilling || !current->mon)
-		return false;
-
-	struct wlr_surface *surface = client_surface(current);
-	return surface && surface->mapped && VISIBLEON(current, current->mon);
-}
-
 int32_t toplevel_from_wlr_surface(struct wlr_surface *s, Client **pc,
 								  LayerSurface **pl) {
 	struct wlr_xdg_surface *xdg_surface, *tmp_xdg_surface;
@@ -1882,13 +1871,10 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 		c->isfullscreen || client_wants_fullscreen(c);
 	int32_t maximized_state_backup = c->ismaximizescreen;
 
-	bool stay_focused_blocked = client_stay_focused_blocks(c);
 	bool should_init_get_focus =
 		!c->isopensilent && client_get_focus_mode(c) != CLIENT_FOCUS_NEVER &&
 		mon &&
-		(!c->istagsilent || !newtags ||
-		 (newtags & mon->tagset[mon->seltags])) &&
-		!stay_focused_blocked;
+		(!c->istagsilent || !newtags || (newtags & mon->tagset[mon->seltags]));
 
 	if (!should_init_get_focus) {
 		wl_list_safe_reinsert_prev(&server.focus_stack, &c->flink);
@@ -1906,7 +1892,7 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
 	if (c->mon &&
 		!(c->mon == server.selected_monitor &&
 		  c->tags & c->mon->tagset[c->mon->seltags]) &&
-		!c->isopensilent && !c->istagsilent && !stay_focused_blocked) {
+		!c->isopensilent && !c->istagsilent) {
 		c->animation.tag_from_rule = true;
 		client_view_on_monitor(&(Arg){.ui = c->tags}, true, c->mon, true);
 	}
@@ -2111,7 +2097,7 @@ bool client_init_unmanaged(Client *c) {
 		LISTEN(&c->surface.xwayland->events.set_geometry, &c->set_geometry,
 			   handle_xwayland_surface_set_geometry);
 		wlr_scene_node_reparent(&c->scene->node, server.layers[LyrOverlay]);
-		if (client_wants_focus(c) && !client_stay_focused_blocks(c)) {
+		if (client_wants_focus(c)) {
 			client_focus(c, (FocusOpts){.lift = true});
 			server.exclusive_focus = c;
 		}
@@ -2970,15 +2956,6 @@ void handle_client_activation_request(struct wl_listener *listener,
 	if (!c || !c->foreign_toplevel)
 		return;
 
-	if (client_stay_focused_blocks(c)) {
-		if (c != client_focus_top(server.selected_monitor)) {
-			c->isurgent = 1;
-			if (client_surface(c)->mapped)
-				client_update_border_color(c);
-		}
-		return;
-	}
-
 	if (config.focus_on_activate && !c->istagsilent &&
 		c != server.selected_monitor->sel) {
 		if (c->tags & TAG0_MASK) {
@@ -3051,11 +3028,18 @@ static void end_xdg_popup_grab(void) {
 void client_focus(Client *c, FocusOpts opts) {
 	Client *last_focus_client = NULL;
 	Monitor *um = NULL;
+	Client *current =
+		server.selected_monitor ? server.selected_monitor->sel : NULL;
 
 	struct wlr_surface *old_keyboard_focus_surface =
 		server.seat->keyboard_state.focused_surface;
 
 	if (server.session_locked)
+		return;
+
+	if (c && current && c != current && current->stayfocused &&
+		!current->iskilling && current->mon == c->mon &&
+		VISIBLEON(current, current->mon) && VISIBLEON(c, current->mon))
 		return;
 
 	if (c && c->iskilling)
@@ -5038,15 +5022,6 @@ void handle_xwayland_surface_request_activate(struct wl_listener *listener,
 
 	if (c && c->swallowdby)
 		return;
-
-	if (client_stay_focused_blocks(c)) {
-		if (c != client_focus_top(server.selected_monitor)) {
-			c->isurgent = 1;
-			if (client_surface(c)->mapped)
-				client_update_border_color(c);
-		}
-		return;
-	}
 
 	if (c->tags & TAG0_MASK) {
 		if (is_special_active(c->mon)) {
