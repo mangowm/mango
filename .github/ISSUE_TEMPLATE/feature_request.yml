@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest a new feature or improvement to mango.
+title: "[FEATURE] "
+labels: ["A: enhancement"]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: Not already requested.
+          required: true
+        - label: Not possible with current options.
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the change and how it would work.
+    validations:
+      required: true
