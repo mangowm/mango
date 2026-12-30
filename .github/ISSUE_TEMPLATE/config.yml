@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discord
+    url: https://discord.gg/CPjbDxesh5
+    about: Community for discussion and quick help.
+  - name: Documentation
+    url: https://mangowm.github.io/docs/wm/
+    about: Guides for setup and configuration.
