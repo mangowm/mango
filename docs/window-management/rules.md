@@ -26,7 +26,7 @@ window_rule_once=Parameter:Values,Parameter:Values,app_id:Values,title:Values
 | `app_id` | string | Any | Match by application ID, supports regex |
 | `title` | string | Any | Match by window title, supports regex |
 | `is_floating` | integer | `0` / `1` | Force floating state |
-| `stay_focused` | integer | `0` / `1` | Prevent new windows and XDG/XWayland activation requests from stealing focus while this window remains visible |
+| `stay_focused` | integer | `0` / `1` | While focused, prevent other windows on the current tag from taking focus |
 | `is_fullscreen` | integer | `0` / `1` | Force fullscreen state |
 | `is_maximized` | integer | `0` / `1` | Force maximized state; fullscreen takes precedence |
 | `is_fake_fullscreen` | integer | `0` / `1` | Force fake-fullscreen state (window stays constrained) |

@@ -419,7 +419,6 @@ void iter_xdg_scene_buffers(struct wlr_scene_buffer *buffer, int32_t sx,
 void scene_buffer_apply_opacity(struct wlr_scene_buffer *buffer, int32_t sx,
 								int32_t sy, void *data);
 void client_set_opacity(Client *c, double opacity);
-bool client_stay_focused_blocks(Client *incoming);
 typedef struct FocusOpts {
 	bool lift;
 	bool sloppy;
