@@ -14,6 +14,7 @@
 #include "mango/animation/common.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/config/error_nag.h"
@@ -135,7 +136,7 @@ void get_xcursor_style(const char **theme, uint32_t *size) {
 }
 
 void reapply_rootbg(void) {
-	wlr_scene_rect_set_color(server.root_bg, config.rootcolor);
+	mango_scene_rect_set_color(server.root_bg, config.rootcolor);
 	Monitor *m = NULL;
 	wl_list_for_each(m, &server.monitors, link) {
 		if (m->blur) {

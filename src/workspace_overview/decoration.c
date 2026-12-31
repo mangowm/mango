@@ -5,13 +5,7 @@ float wsov_premultiplied(float component, float alpha) {
 }
 
 void wsov_set_rect_color(struct wlr_scene_rect *rect, const float color[4]) {
-	float premultiplied[4] = {
-		wsov_premultiplied(color[0], color[3]),
-		wsov_premultiplied(color[1], color[3]),
-		wsov_premultiplied(color[2], color[3]),
-		color[3],
-	};
-	wlr_scene_rect_set_color(rect, premultiplied);
+	mango_scene_rect_set_color(rect, color);
 }
 
 void wsov_update_styles_tags(uint32_t tags) {

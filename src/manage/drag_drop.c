@@ -433,7 +433,7 @@ bool client_drag_card_begin(Client *c, const struct wlr_box *geometry) {
 	}
 
 	c->drag_card_shield =
-		wlr_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
+		mango_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
 	if (!c->drag_card_shield) {
 		client_drag_card_destroy_nodes(c);
 		return false;

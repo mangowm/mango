@@ -378,7 +378,7 @@ void wsov_update_root_geometry(Monitor *m) {
 		const float *color = wsov.background_effects
 								 ? (float[4]){0.0f, 0.0f, 0.0f, 0.0f}
 								 : config.rootcolor;
-		wlr_scene_rect_set_color(wsov.background, color);
+		mango_scene_rect_set_color(wsov.background, color);
 	}
 }
 
@@ -444,8 +444,8 @@ bool wsov_open(Monitor *m, WorkspaceOverviewLayout layout) {
 	wsov_sync_direct_layers();
 	wsov.background_effects =
 		wsov_background_effects_create(wsov.root, m->m.width, m->m.height);
-	wsov.background = wlr_scene_rect_create(wsov.root, m->m.width, m->m.height,
-											config.rootcolor);
+	wsov.background = mango_scene_rect_create(wsov.root, m->m.width,
+											  m->m.height, config.rootcolor);
 	wsov_update_root_geometry(m);
 	if (!wsov_create_drop_indicator()) {
 		wsov_finalize_close(0);

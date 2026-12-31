@@ -415,7 +415,7 @@ void client_send_close(Client *c) {
 		wlr_xdg_toplevel_send_close(c->surface.xdg->toplevel);
 }
 void client_set_border_color(Client *c, const float color[4]) {
-	wlr_scene_rect_set_color(c->border, color);
+	mango_scene_rect_set_color(c->border, color);
 }
 
 void client_set_state_colors(Client *c, const float border_color[4],
@@ -2471,7 +2471,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// extra node
 
 	for (i = 0; i < 2; i++) {
-		c->splitindicator[i] = wlr_scene_rect_create(
+		c->splitindicator[i] = mango_scene_rect_create(
 			c->scene, 0, 0,
 			c->isurgent ? config.urgentcolor : config.splitcolor);
 		wlr_scene_node_lower_to_bottom(&c->splitindicator[i]->node);
@@ -2483,13 +2483,13 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	client_add_jump_label_node(c);
 	client_add_dim_node(c);
 
-	c->droparea = wlr_scene_rect_create(c->scene, 0, 0, (float[4]){0});
+	c->droparea = mango_scene_rect_create(c->scene, 0, 0, (float[4]){0});
 	wlr_scene_node_lower_to_bottom(&c->droparea->node);
 	wlr_scene_node_set_position(&c->droparea->node, 0, 0);
 	wlr_scene_node_set_enabled(&c->droparea->node, false);
 	client_set_drop_area_color(c);
 
-	c->border = wlr_scene_rect_create(
+	c->border = mango_scene_rect_create(
 		c->scene, 0, 0, c->isurgent ? config.urgentcolor : config.bordercolor);
 	wlr_scene_node_lower_to_bottom(&c->border->node);
 	wlr_scene_node_set_position(&c->border->node, 0, 0);
@@ -2508,7 +2508,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	wlr_scene_node_set_enabled(&c->shadow->node, true);
 
 	c->shield =
-		wlr_scene_rect_create(c->scene, 0, 0, (float[4]){0, 0, 0, 0xff});
+		mango_scene_rect_create(c->scene, 0, 0, (float[4]){0, 0, 0, 0xff});
 	/* Keep the shield input-active: node_at_point() resolves this rect back to
 	 * the owning client instead of letting hit testing skip to lower nodes. */
 	wlr_scene_node_lower_to_bottom(&c->shield->node);
@@ -4845,8 +4845,8 @@ void client_set_group_config(Client *c) {
 		mango_jump_label_node_apply_config(cur->jump_label_node,
 										   &config.jumplabeldata);
 		client_set_drop_area_color(cur);
-		wlr_scene_rect_set_color(cur->splitindicator[0], config.splitcolor);
-		wlr_scene_rect_set_color(cur->splitindicator[1], config.splitcolor);
+		mango_scene_rect_set_color(cur->splitindicator[0], config.splitcolor);
+		mango_scene_rect_set_color(cur->splitindicator[1], config.splitcolor);
 		client_set_group_bar_config(cur);
 		cur = cur->group_next;
 	}

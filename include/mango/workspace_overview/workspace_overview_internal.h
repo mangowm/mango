@@ -3,6 +3,7 @@
 
 #include "mango/animation/client.h"
 #include "mango/animation/common.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/config/parse.h"

@@ -3,6 +3,7 @@
 #ifdef MANGO_WORKSPACE_OVERVIEW_SCENEFX
 
 #include "mango/animation/client.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/util.h"
 #include "mango/config/parse.h"
 #include "mango/manage/client.h"
@@ -125,7 +126,7 @@ wsov_live_effects_create(struct wlr_scene_tree *parent, struct Client *client) {
 			wlr_scene_node_set_enabled(&effects->blur->node, false);
 	}
 	effects->border =
-		wlr_scene_rect_create(parent, 0, 0, get_border_color(client));
+		mango_scene_rect_create(parent, 0, 0, get_border_color(client));
 	if (effects->border)
 		wlr_scene_node_set_enabled(&effects->border->node, false);
 	return effects;
@@ -286,7 +287,8 @@ static void wsov_live_effects_update_impl(struct wsov_live_effects *effects,
 									border_box.height);
 			wlr_scene_rect_set_corner_radii(effects->border, corners);
 			wlr_scene_rect_set_clipped_region(effects->border, clipped);
-			wlr_scene_rect_set_color(effects->border, get_border_color(client));
+			mango_scene_rect_set_color(effects->border,
+									   get_border_color(client));
 		}
 		wlr_scene_node_set_enabled(&effects->border->node, enabled);
 	}

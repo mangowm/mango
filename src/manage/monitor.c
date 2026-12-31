@@ -3,6 +3,7 @@
 #include "mango/animation/common.h"
 #include "mango/animation/layer.h"
 #include "mango/common/log.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/dispatch/bind.h"
@@ -170,7 +171,7 @@ void special_update_dim(Monitor *m) {
 	wlr_scene_rect_set_size(m->special_dim_rect, m->m.width, m->m.height);
 	wlr_scene_node_set_position(&m->special_dim_rect->node, m->m.x, m->m.y);
 	if (is_special_active(m)) {
-		wlr_scene_rect_set_color(
+		mango_scene_rect_set_color(
 			m->special_dim_rect,
 			(float[4]){0.0f, 0.0f, 0.0f, config.special_dim});
 		wlr_scene_node_set_enabled(&m->special_dim_rect->node, true);
@@ -893,7 +894,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 		wlr_scene_optimized_blur_set_size(m->blur, m->m.width, m->m.height);
 	}
 
-	m->special_dim_rect = wlr_scene_rect_create(
+	m->special_dim_rect = mango_scene_rect_create(
 		server.layers[LyrSpecialDim], m->m.width, m->m.height,
 		(float[4]){0.0f, 0.0f, 0.0f, config.special_dim});
 	special_update_dim(m);

@@ -180,7 +180,7 @@ wsov_live_client_add(struct wsov_cell *cell, Client *client,
 		return NULL;
 	struct wsov_live_effects *effects = wsov_live_effects_create(tree, client);
 	struct wlr_scene_rect *shield =
-		wlr_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
+		mango_scene_rect_create(tree, 0, 0, (float[4]){0, 0, 0, 0xff});
 	if (!shield) {
 		wsov_live_effects_destroy(effects);
 		wlr_scene_node_destroy(&tree->node);
