@@ -1,5 +1,5 @@
 project('mango', ['c'],
-  version : '0.19.23',
+  version : '0.19.24',
 )
 
 subdir('protocols')
