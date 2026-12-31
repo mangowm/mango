@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a bug or regression in mango.
+title: "[BUG] "
+labels: ["A: bug"]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: Not a duplicate.
+          required: true
+        - label: Reproduced on latest release or git.
+          required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: Describe the bug. Add a video for visual issues.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+
+        Config (leave blank if default):
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: mango version
+      description: Output of `mango -v`.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        For a crash, run `coredumpctl gdb mango`, type `bt full` at the gdb prompt, and paste the output.
+        For other issues, start mango from a TTY with `mango -d 2> mango.log` and attach `mango.log`.
+      render: text
+    validations:
+      required: true
