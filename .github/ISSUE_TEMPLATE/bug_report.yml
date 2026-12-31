@@ -10,7 +10,7 @@ body:
       options:
         - label: Not a duplicate.
           required: true
-        - label: Reproduced on latest release or git.
+        - label: Reproduced on latest commit.
           required: true
 
   - type: textarea
