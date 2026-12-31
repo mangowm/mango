@@ -1044,8 +1044,7 @@ void wsov_layout_live_projection_impl(void) {
 				cell_box.x + border + item_offset_x * item_scale_x;
 			double window_preview_y =
 				cell_box.y + border + item_offset_y * item_scale_y;
-			double window_preview_w =
-				item->workspace_geom.width * item_scale_x;
+			double window_preview_w = item->workspace_geom.width * item_scale_x;
 			double window_preview_h =
 				item->workspace_geom.height * item_scale_y;
 			double border_inset_x = item->border_width * item_scale_x;
