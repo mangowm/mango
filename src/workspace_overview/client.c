@@ -1032,22 +1032,24 @@ void wsov_layout_live_projection_impl(void) {
 
 			double item_scale_x =
 				(double)MANGO_MAX(1, cell_box.width - 2 * border) /
-				MANGO_MAX(1, cell->buffer_w);
+				MANGO_MAX(1, wsov.mon->m.width);
 			double item_scale_y =
 				(double)MANGO_MAX(1, cell_box.height - 2 * border) /
-				MANGO_MAX(1, cell->buffer_h);
-			double item_offset_x = (double)item->box.x - cell->box.x - border;
-			double item_offset_y = (double)item->box.y - cell->box.y - border;
+				MANGO_MAX(1, wsov.mon->m.height);
+			double item_offset_x =
+				(double)item->workspace_geom.x - wsov.mon->m.x;
+			double item_offset_y =
+				(double)item->workspace_geom.y - wsov.mon->m.y;
 			double window_preview_x =
 				cell_box.x + border + item_offset_x * item_scale_x;
 			double window_preview_y =
 				cell_box.y + border + item_offset_y * item_scale_y;
-			double window_preview_w = item->box.width * item_scale_x;
-			double window_preview_h = item->box.height * item_scale_y;
-			double border_inset_x =
-				item->border_width * item->render_scale_x * item_scale_x;
-			double border_inset_y =
-				item->border_width * item->render_scale_y * item_scale_y;
+			double window_preview_w =
+				item->workspace_geom.width * item_scale_x;
+			double window_preview_h =
+				item->workspace_geom.height * item_scale_y;
+			double border_inset_x = item->border_width * item_scale_x;
+			double border_inset_y = item->border_width * item_scale_y;
 
 			struct wlr_box window_box = {
 				.x = (int)lround((window_preview_x - view.x) * view.scale_x),
