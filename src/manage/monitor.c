@@ -1161,12 +1161,16 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
 	wlr_scene_rect_set_size(server.root_bg, server.scene_geometry.width,
 							server.scene_geometry.height);
 
-	/* Make sure the clients are hidden when mango is locked */
-	wlr_scene_node_set_position(&server.locked_bg->node,
-								server.scene_geometry.x,
-								server.scene_geometry.y);
-	wlr_scene_rect_set_size(server.locked_bg, server.scene_geometry.width,
-							server.scene_geometry.height);
+	if (!server.session_locked ||
+		(server.scene_geometry.width > 0 && server.scene_geometry.height > 0)) {
+		server.locked_scene_geometry = server.scene_geometry;
+		wlr_scene_node_set_position(&server.locked_bg->node,
+									server.locked_scene_geometry.x,
+									server.locked_scene_geometry.y);
+		wlr_scene_rect_set_size(server.locked_bg,
+								server.locked_scene_geometry.width,
+								server.locked_scene_geometry.height);
+	}
 
 	wl_list_for_each(m, &server.monitors, link) {
 		if (!m->wlr_output->enabled)

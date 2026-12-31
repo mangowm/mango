@@ -150,6 +150,7 @@ struct MangoServer {
 	/* Outputs / monitors */
 	struct wlr_output_layout *output_layout;
 	struct wlr_box scene_geometry;
+	struct wlr_box locked_scene_geometry;
 	struct wl_list monitors;
 	Monitor *selected_monitor;
 	struct wlr_scene_output_layout *scene_layout;
