@@ -152,6 +152,8 @@ bindr=Super,Super_L,spawn,rofi -show run
 | `view_insert` | `prev`/`next` | View the adjacent tag if it is empty; otherwise insert an empty tag before/after the current one and switch to it. |
 | `viewtoleft_have_client` | `[synctag]` | View left tag and focus client if present. Optional `synctag` (0/1). |
 | `viewtoright_have_client` | `[synctag]` | View right tag and focus client if present. Optional `synctag` (0/1). |
+| `viewprev_have_client` | `[synctag]` | Same as `viewtoleft_have_client`. |
+| `viewnext_have_client` | `[synctag]` | Same as `viewtoright_have_client`. |
 | `viewcrossmon` | `mask,monitor_spec` | View specified tag(s) on specified monitor. Accepts a [tag mask](/wm/bindings/keys#tag-mask-format) and a [monitor spec](/wm/configuration/monitors#monitor-spec-format). |
 | `tag` | `mask[,synctag]` | Move window to tag(s). Accepts a [tag mask](/wm/bindings/keys#tag-mask-format). Optional `synctag` (0/1) syncs to all monitors. |
 | `tagsilent` | `mask` | Move window to tag(s) without focusing it. Accepts a [tag mask](/wm/bindings/keys#tag-mask-format). |
