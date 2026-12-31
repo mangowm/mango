@@ -529,6 +529,9 @@ void handle_session_lock_surface_destroy(struct wl_listener *listener,
 	wl_list_remove(&m->destroy_lock_surface.link);
 	wl_list_remove(&m->commit_lock_surface.link);
 
+	if (server.session_locked && config.allow_lock_transparent)
+		wlr_scene_node_set_enabled(&server.locked_bg->node, true);
+
 	if (lock_surface->surface != server.seat->keyboard_state.focused_surface) {
 		if (server.exclusive_focus && !server.session_locked) {
 			reset_exclusive_layers_focus(m);
@@ -543,6 +546,16 @@ void handle_session_lock_surface_destroy(struct wl_listener *listener,
 	}
 }
 
+static bool session_lock_surfaces_ready(void) {
+	Monitor *m;
+
+	wl_list_for_each(m, &server.monitors, link) {
+		if (!m->lock_surface || !m->lock_surface->surface->mapped)
+			return false;
+	}
+	return true;
+}
+
 void handle_session_lock_surface_commit(struct wl_listener *listener,
 										void *data) {
 	Monitor *m = wl_container_of(listener, m, commit_lock_surface);
@@ -551,6 +564,9 @@ void handle_session_lock_surface_commit(struct wl_listener *listener,
 	if (!server.session_locked || !m->lock_surface ||
 		!m->lock_surface->surface->mapped)
 		return;
+
+	if (config.allow_lock_transparent && session_lock_surfaces_ready())
+		wlr_scene_node_set_enabled(&server.locked_bg->node, false);
 
 	focused = server.seat->pointer_state.focused_surface;
 	if (focused &&
@@ -568,9 +584,8 @@ void handle_session_lock_destroy(struct wl_listener *listener, void *data) {
 void handle_new_session_lock(struct wl_listener *listener, void *data) {
 	struct wlr_session_lock_v1 *session_lock = data;
 	SessionLock *lock;
-	if (!config.allow_lock_transparent) {
+	if (!config.allow_lock_transparent)
 		wlr_scene_node_set_enabled(&server.locked_bg->node, true);
-	}
 	if (server.current_lock) {
 		wlr_session_lock_v1_destroy(session_lock);
 		return;
