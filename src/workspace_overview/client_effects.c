@@ -1,4 +1,5 @@
 #include "mango/workspace_overview/client_effects.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/util.h"
 #include "mango/manage/client.h"
 #include <math.h>
@@ -21,7 +22,7 @@ wsov_live_effects_create(struct wlr_scene_tree *parent, struct Client *client) {
 	effects->client = client;
 	for (int i = 0; i < 4; i++) {
 		effects->border[i] =
-			wlr_scene_rect_create(parent, 0, 0, get_border_color(client));
+			mango_scene_rect_create(parent, 0, 0, get_border_color(client));
 		if (!effects->border[i]) {
 			wsov_live_effects_destroy(effects);
 			return NULL;
@@ -83,7 +84,7 @@ void wsov_live_effects_update(struct wsov_live_effects *effects,
 									rects[i].y);
 		wlr_scene_rect_set_size(effects->border[i], rects[i].width,
 								rects[i].height);
-		wlr_scene_rect_set_color(effects->border[i], color);
+		mango_scene_rect_set_color(effects->border[i], color);
 		wlr_scene_node_set_enabled(&effects->border[i]->node, true);
 	}
 }

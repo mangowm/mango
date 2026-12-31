@@ -4,6 +4,28 @@
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
 
+static void premultiply_color(const float color[4], float premultiplied[4]) {
+	premultiplied[0] = color[0] * color[3];
+	premultiplied[1] = color[1] * color[3];
+	premultiplied[2] = color[2] * color[3];
+	premultiplied[3] = color[3];
+}
+
+struct wlr_scene_rect *mango_scene_rect_create(struct wlr_scene_tree *parent,
+											   int width, int height,
+											   const float color[4]) {
+	float premultiplied[4];
+	premultiply_color(color, premultiplied);
+	return wlr_scene_rect_create(parent, width, height, premultiplied);
+}
+
+void mango_scene_rect_set_color(struct wlr_scene_rect *rect,
+								const float color[4]) {
+	float premultiplied[4];
+	premultiply_color(color, premultiplied);
+	wlr_scene_rect_set_color(rect, premultiplied);
+}
+
 static void handle_scene_node_destroy(struct wl_listener *listener,
 									  void *data) {
 	MangoSceneNode *node = wl_container_of(listener, node, destroy);

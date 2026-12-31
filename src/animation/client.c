@@ -833,13 +833,7 @@ void client_set_drop_area_color(Client *c) {
 	if (!c || !c->droparea)
 		return;
 
-	float premultiplied[4] = {
-		config.dropcolor[0] * config.dropcolor[3],
-		config.dropcolor[1] * config.dropcolor[3],
-		config.dropcolor[2] * config.dropcolor[3],
-		config.dropcolor[3],
-	};
-	wlr_scene_rect_set_color(c->droparea, premultiplied);
+	mango_scene_rect_set_color(c->droparea, config.dropcolor);
 }
 
 void client_set_drop_area(Client *c) {

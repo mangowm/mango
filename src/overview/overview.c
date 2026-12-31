@@ -318,8 +318,8 @@ void overview_backup_surface(Client *c) {
 	// Walks the surface tree and creates a card node per surface.
 	wlr_surface_for_each_surface(client_surface(c), overview_card_surface_add,
 								 c);
-	c->overview_card_shield =
-		wlr_scene_rect_create(c->ov_card_tree, 0, 0, (float[4]){0, 0, 0, 0xff});
+	c->overview_card_shield = mango_scene_rect_create(
+		c->ov_card_tree, 0, 0, (float[4]){0, 0, 0, 0xff});
 	if (!c->overview_card_shield) {
 		overview_destroy_card(c);
 		return;

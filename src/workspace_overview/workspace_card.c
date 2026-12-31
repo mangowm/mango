@@ -544,10 +544,11 @@ bool wsov_create_cells(void) {
 		struct wsov_cell *cell = &wsov.cells[index++];
 		cell->tag = (uint32_t)tag;
 		cell->borders_enabled = true;
-		cell->frame = wlr_scene_rect_create(wsov.root, 1, 1, config.rootcolor);
+		cell->frame =
+			mango_scene_rect_create(wsov.root, 1, 1, config.rootcolor);
 		for (int i = 0; i < 4; i++) {
 			cell->border[i] =
-				wlr_scene_rect_create(wsov.root, 1, 1, config.bordercolor);
+				mango_scene_rect_create(wsov.root, 1, 1, config.bordercolor);
 		}
 		cell->contents = wlr_scene_buffer_create(wsov.root, NULL);
 		cell->foreground = wlr_scene_buffer_create(wsov.root, NULL);

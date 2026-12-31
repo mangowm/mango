@@ -5,7 +5,7 @@ bool wsov_create_drop_indicator(void) {
 	if (!wsov.root)
 		return false;
 
-	wsov.drop_fill = wlr_scene_rect_create(wsov.root, 1, 1, (float[4]){0});
+	wsov.drop_fill = mango_scene_rect_create(wsov.root, 1, 1, (float[4]){0});
 	if (!wsov.drop_fill)
 		return false;
 	wsov_set_rect_color(wsov.drop_fill, config.dropcolor);

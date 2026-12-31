@@ -47,4 +47,15 @@ void mango_scene_buffer_set_geometry(struct wlr_scene_buffer *buffer,
 									 int32_t height,
 									 enum wlr_scale_filter_mode filter_mode);
 
+/*
+ * Scene rectangles require premultiplied colors, while mango's configured and
+ * computed colors use straight alpha. These wrappers perform that conversion
+ * at the wlroots boundary.
+ */
+struct wlr_scene_rect *mango_scene_rect_create(struct wlr_scene_tree *parent,
+											   int width, int height,
+											   const float color[4]);
+void mango_scene_rect_set_color(struct wlr_scene_rect *rect,
+								const float color[4]);
+
 #endif

@@ -4,6 +4,7 @@
 #include "mango/animation/common.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
+#include "mango/common/scene_node.h"
 #include "mango/common/server.h"
 #include "mango/common/util.h"
 #include "mango/config/error_nag.h"
@@ -525,7 +526,7 @@ void setup(void) {
 	/* Initialize the scene graph used to lay out windows */
 	server.scene = wlr_scene_create();
 	server.root_bg =
-		wlr_scene_rect_create(&server.scene->tree, 0, 0, config.rootcolor);
+		mango_scene_rect_create(&server.scene->tree, 0, 0, config.rootcolor);
 	for (i = 0; i < NUM_LAYERS; i++) {
 		server.layers_wrap[i] = wlr_scene_tree_create(&server.scene->tree);
 		server.layers[i] = wlr_scene_tree_create(server.layers_wrap[i]);
@@ -716,7 +717,7 @@ void setup(void) {
 	wl_signal_add(&server.session_lock_manager->events.new_lock,
 				  &server.new_session_lock_listener);
 
-	server.locked_bg = wlr_scene_rect_create(
+	server.locked_bg = mango_scene_rect_create(
 		server.layers[LyrBlock], server.scene_geometry.width,
 		server.scene_geometry.height, (float[4]){0.1, 0.1, 0.1, 1.0});
 	wlr_scene_node_set_enabled(&server.locked_bg->node, false);

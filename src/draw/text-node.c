@@ -79,13 +79,7 @@ static const struct wlr_buffer_impl text_buffer_impl = {
 static void rect_apply(struct wlr_scene_rect *rect, const float color[4],
 					   int32_t radius, int32_t x, int32_t y, int32_t width,
 					   int32_t height) {
-	float premultiplied[4] = {
-		color[0] * color[3],
-		color[1] * color[3],
-		color[2] * color[3],
-		color[3],
-	};
-	wlr_scene_rect_set_color(rect, premultiplied);
+	mango_scene_rect_set_color(rect, color);
 
 	if (width < 0) {
 		width = 0;
@@ -449,10 +443,10 @@ MangoJumpLabel *mango_jump_label_node_create(struct wlr_scene_tree *parent,
 	bool border_ok = true;
 	for (int32_t i = 0; i < 4; i++) {
 		node->border[i] =
-			wlr_scene_rect_create(node->scene, 0, 0, (float[4]){0});
+			mango_scene_rect_create(node->scene, 0, 0, (float[4]){0});
 		border_ok = border_ok && node->border[i] != NULL;
 	}
-	node->bg = wlr_scene_rect_create(node->scene, 0, 0, (float[4]){0});
+	node->bg = mango_scene_rect_create(node->scene, 0, 0, (float[4]){0});
 	node->scene_buffer = wlr_scene_buffer_create(node->scene, NULL);
 	if (!border_ok || !node->bg || !node->scene_buffer) {
 		wlr_scene_node_destroy(&node->scene->node);
@@ -649,10 +643,11 @@ MangoBarDecoration *mango_bar_decoration_create(void *cdata, uint32_t type,
 	bool border_ok = true;
 	for (int32_t i = 0; i < 4; i++) {
 		mangobar->border[i] =
-			wlr_scene_rect_create(mangobar->scene, 0, 0, (float[4]){0});
+			mango_scene_rect_create(mangobar->scene, 0, 0, (float[4]){0});
 		border_ok = border_ok && mangobar->border[i] != NULL;
 	}
-	mangobar->bg = wlr_scene_rect_create(mangobar->scene, 0, 0, (float[4]){0});
+	mangobar->bg =
+		mango_scene_rect_create(mangobar->scene, 0, 0, (float[4]){0});
 	mangobar->scene_buffer = wlr_scene_buffer_create(mangobar->scene, NULL);
 	mangobar->close_buffer = wlr_scene_buffer_create(mangobar->scene, NULL);
 	if (!border_ok || !mangobar->bg || !mangobar->scene_buffer ||
