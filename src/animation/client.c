@@ -308,7 +308,8 @@ bool is_horizontal_stack_layout(Monitor *m) {
 
 bool is_horizontal_right_stack_layout(Monitor *m) {
 	uint32_t tag = get_mon_curtag(m);
-	return m->pertag->ltidxs[tag]->id == RIGHT_TILE;
+	return m->pertag->ltidxs[tag]->id == RIGHT_TILE ||
+		   m->pertag->ltidxs[tag]->id == RIGHT_DECK;
 }
 
 int32_t is_special_animation_rule(Client *c) {
@@ -962,7 +963,8 @@ int32_t client_drop_zone(const Layout *layout, bool ismaster,
 			}
 		}
 	} else if (layout->id == TILE || layout->id == DECK ||
-			   layout->id == CENTER_TILE || layout->id == RIGHT_TILE) {
+			   layout->id == CENTER_TILE || layout->id == RIGHT_TILE ||
+			   layout->id == RIGHT_DECK) {
 		if (ismaster) {
 			if (visible_tiling_clients == 1) {
 				if (rel_x < width * 0.5) {

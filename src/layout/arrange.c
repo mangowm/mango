@@ -228,7 +228,7 @@ void resize_tile_master_horizontal(Client *gc, bool isdrag, int32_t offsetx,
 			delta_x = delta_x * -1.0f;
 		if (gc->ismaster && type == CENTER_TILE)
 			delta_x = delta_x * 2;
-		if (type == RIGHT_TILE)
+		if (type == RIGHT_TILE || type == RIGHT_DECK)
 			delta_x = delta_x * -1.0f;
 
 		float new_master_mfact_per = gc->old_master_mfact_per + delta_x;
@@ -273,8 +273,8 @@ void resize_tile_master_horizontal(Client *gc, bool isdrag, int32_t offsetx,
 						}
 					}
 				} else {
-					/* TILE / RIGHT_TILE / DECK: all stack windows share one
-					 * ratio group. */
+					/* TILE / RIGHT_TILE / DECK / RIGHT_DECK: all stack windows
+					 * share one ratio group. */
 					float cur_other_sum = 1.0f - gc->stack_inner_per;
 					float new_other_sum = 1.0f - new_stack_inner_per;
 					if (cur_other_sum > 0.001f) {
@@ -1019,8 +1019,9 @@ void resize_tile_client(Client *gc, bool isdrag, int32_t offsetx,
 	const Layout *current_layout =
 		gc->mon->pertag->ltidxs[get_client_tag_idx(gc)];
 	if (current_layout->id == TILE || current_layout->id == DECK ||
-		current_layout->id == CENTER_TILE || current_layout->id == RIGHT_TILE
-
+		current_layout->id == CENTER_TILE || current_layout->id == RIGHT_TILE ||
+		current_layout->id == RIGHT_DECK
+	
 	) {
 		resize_tile_master_horizontal(gc, isdrag, offsetx, offsety,
 									  current_layout->id);
@@ -1403,6 +1404,7 @@ Layout layouts[] = {
 	{"K", deck, "deck", DECK},						 // Card layout
 	{"CT", center_tile, "center_tile", CENTER_TILE}, // Centered layout
 	{"RT", right_tile, "right_tile", RIGHT_TILE},	 // Right layout
+	{"RD", right_deck, "right_deck", RIGHT_DECK},	 // Right deck layout
 	{"VS", vertical_scroller, "vertical_scroller",
 	 VERTICAL_SCROLLER}, // Vertical scroll layout
 	{"VT", vertical_tile, "vertical_tile",

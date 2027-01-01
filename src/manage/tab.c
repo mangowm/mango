@@ -66,7 +66,7 @@ static bool tab_layout_enabled_for_tag(const Monitor *m, uint32_t tag) {
 	uint32_t id = m->pertag->ltidxs[tag]->id;
 	if (id == MONOCLE)
 		return config.monocle_tab_mode;
-	if (id == DECK || id == VERTICAL_DECK)
+	if (id == DECK || id == VERTICAL_DECK || id == RIGHT_DECK)
 		return config.deck_tab_mode;
 	return false;
 }
@@ -91,7 +91,7 @@ static bool tab_is_stack_candidate(Monitor *m, Client *target) {
 	uint32_t id = m->pertag->ltidxs[get_mon_curtag(m)]->id;
 	if (id == MONOCLE)
 		return true;
-	if (id != DECK && id != VERTICAL_DECK)
+	if (id != DECK && id != VERTICAL_DECK && id != RIGHT_DECK)
 		return false;
 	return !target->ismaster;
 }
@@ -276,7 +276,8 @@ bool tab_client_hidden_on_tag(const Monitor *m, uint32_t tag, const Client *c) {
 		return false;
 
 	uint32_t layout_id = m->pertag->ltidxs[tag]->id;
-	if ((layout_id == DECK || layout_id == VERTICAL_DECK) && c->ismaster)
+	if ((layout_id == DECK || layout_id == VERTICAL_DECK ||
+	     layout_id == RIGHT_DECK) && c->ismaster)
 		return false;
 	uint32_t bit = 1u << (tag - 1);
 	return c->tags & bit;
