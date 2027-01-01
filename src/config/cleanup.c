@@ -211,6 +211,8 @@ void free_config(void) {
 				free((void *)config.monitor_rules[i].model);
 			if (config.monitor_rules[i].serial)
 				free((void *)config.monitor_rules[i].serial);
+			if (config.monitor_rules[i].mirror)
+				free((void *)config.monitor_rules[i].mirror);
 			if (config.monitor_rules[i].icc)
 				free((void *)config.monitor_rules[i].icc);
 		}

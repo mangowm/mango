@@ -1,5 +1,6 @@
 #include "mango/config/internal.h"
 #include "mango/config/parse.h"
+#include "mango/manage/mirror.h"
 
 #include <ctype.h>
 #include <libgen.h>
@@ -1322,6 +1323,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->custom = 0;
 		rule->disable = 0;
 		rule->primary = 0;
+		rule->mirror = NULL;
+		rule->mirror_mode = MIRROR_FIT;
 
 		bool parse_error = false;
 		char *token = strtok(value, ",");
@@ -1379,6 +1382,19 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 					rule->disable = CLAMP_INT(atoi(val), 0, 1);
 				} else if (strcmp(key, "primary") == 0) {
 					rule->primary = CLAMP_INT(atoi(val), 0, 1);
+				} else if (strcmp(key, "mirror") == 0) {
+					free(rule->mirror);
+					rule->mirror = strdup(val);
+				} else if (strcmp(key, "mirror_mode") == 0) {
+					rule->mirror_mode = mirror_mode_from_name(val);
+					if (rule->mirror_mode < 0) {
+						mango_error(false, WLR_ERROR,
+									"mirror_mode must be fit, fill or "
+									"stretch, not %s\n",
+									val);
+						rule->mirror_mode = MIRROR_FIT;
+						parse_error = true;
+					}
 				} else if (strcmp(key, "custom") == 0) {
 					rule->custom = CLAMP_INT(atoi(val), 0, 1);
 				} else {

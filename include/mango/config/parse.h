@@ -243,6 +243,8 @@ typedef struct {
 	char *icc;					 // ICC profile path
 	int32_t disable;			 // prefer disable
 	int32_t primary;			 // X11 (RandR) primary output for XWayland
+	char *mirror;				 // monitor spec to mirror, or NULL
+	int32_t mirror_mode;		 // enum mirror_mode
 } ConfigMonitorRule;
 
 typedef struct {

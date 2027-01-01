@@ -1,6 +1,7 @@
 #include "mango/config/internal.h"
 #include "mango/config/parse.h"
 #include "mango/config/preset.h"
+#include "mango/manage/mirror.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -988,6 +989,21 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	} else if (strcmp(func_name, "toggle_monitor") == 0) {
 		func = toggle_monitor;
 		(*arg).v = strdup(arg_value);
+	} else if (strcmp(func_name, "mirror_monitor") == 0) {
+		func = mirror_monitor;
+		(*arg).v = strdup(arg_value);
+		(*arg).v2 = strdup(arg_value2);
+		(*arg).v3 = strdup(arg_value3);
+	} else if (strcmp(func_name, "unmirror_monitor") == 0) {
+		func = unmirror_monitor;
+		(*arg).v = strdup(arg_value);
+		(*arg).v2 = strdup(arg_value2);
+		(*arg).v3 = strdup(arg_value3);
+	} else if (strcmp(func_name, "toggle_mirror_monitor") == 0) {
+		func = toggle_mirror_monitor;
+		(*arg).v = strdup(arg_value);
+		(*arg).v2 = strdup(arg_value2);
+		(*arg).v3 = strdup(arg_value3);
 	} else if (strcmp(func_name, "sleep_monitor") == 0) {
 		func = sleep_monitor;
 		(*arg).v = strdup(arg_value);
