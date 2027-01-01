@@ -243,6 +243,20 @@ int32_t exchange_stack_client(const Arg *arg) {
 	return 0;
 }
 
+int32_t exchange_tree_client(const Arg *arg) {
+	if (!server.selected_monitor)
+		return 0;
+
+	Client *c = arg->tc ? arg->tc : server.selected_monitor->sel;
+	Client *tc = NULL;
+	if (!c || c->isfloating || c->isfullscreen || c->ismaximizescreen)
+		return 0;
+	tc = get_next_tree_client(c, arg->i != NEXT, true);
+	if (tc)
+		client_exchange(c, tc);
+	return 0;
+}
+
 bool view_shift_tag(const Arg *arg, int dir);
 bool view_shift_tag_have_client(const Arg *arg, int dir);
 
@@ -541,6 +555,24 @@ int32_t focus_stack(const Arg *arg) {
 		return 0;
 
 	tc = get_next_stack_client(sel, arg->i != NEXT, arg->i2);
+
+	if (!tc)
+		return 0;
+
+	client_focus(tc, (FocusOpts){.lift = true});
+	if (config.warpcursor)
+		pointer_warp_to_client(tc);
+	return 0;
+}
+
+int32_t focus_tree(const Arg *arg) {
+	Client *sel = arg->tc ? arg->tc : client_focus_top(server.selected_monitor);
+	Client *tc = NULL;
+
+	if (!sel)
+		return 0;
+
+	tc = get_next_tree_client(sel, arg->i != NEXT, false);
 
 	if (!tc)
 		return 0;

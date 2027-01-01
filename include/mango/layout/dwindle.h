@@ -30,6 +30,11 @@ int get_block_path_and_ratios(DwindleNode *target, bool split_h,
 							  DwindleNode ***path, float **p);
 DwindleNode *dwindle_find_leaf(DwindleNode *node, Client *c);
 DwindleNode *dwindle_first_leaf(DwindleNode *node);
+DwindleNode *dwindle_last_leaf(DwindleNode *node);
+/* Appends the leaves under node to out[], in order (first subtree before
+ * second). Returns the new count. Never writes more than cap entries. */
+int32_t dwindle_collect_leaves(DwindleNode *node, DwindleNode **out,
+							   int32_t count, int32_t cap);
 void dwindle_free_tree(DwindleNode *node);
 void dwindle_remove(DwindleNode **root, Client *c);
 void dwindle_insert(DwindleNode **root, Client *new_c, Client *focused,
