@@ -37,18 +37,48 @@ body:
   - type: input
     id: version
     attributes:
-      label: mango version
-      description: Output of `mango -v`.
+      label: "`mango -v` output"
+      description: |
+        Open a terminal. Copy and paste this command, then press Enter:
+
+        ```
+        mango -v
+        ```
+
+        Copy everything the command prints, then paste it here. Do not enter
+        only a version number.
+      placeholder: mango 0.19.24 (bc7628b4)
     validations:
       required: true
 
   - type: textarea
-    id: logs
+    id: crash_trace
     attributes:
-      label: Logs
-      description: >-
-        For a crash, run `coredumpctl gdb mango`, type `bt full` at the gdb prompt, and paste the output.
-        For other issues, start mango from a TTY with `mango -d 2> mango.log` and attach `mango.log`.
+      label: Crash backtrace
+      description: |
+        Only fill this in if mango crashed.
+
+        1. Open a terminal.
+        2. Copy and paste this command, then press Enter:
+
+           ```
+           coredumpctl debug mango
+           ```
+
+        3. Wait until the terminal shows `(gdb)`.
+        4. Copy and paste this command, then press Enter:
+
+           ```
+           bt full
+           ```
+
+        5. Copy the `bt full` output, then paste it here.
+
+        Leave this blank if the issue is not a crash.
+      placeholder: |
+        (gdb) bt full
+        #0  ...
+        #1  ...
       render: text
     validations:
-      required: true
+      required: false
