@@ -22,6 +22,7 @@
 #include "mango/layout/tag_ratio.h"
 #include "mango/manage/client.h"
 #include "mango/manage/layer.h"
+#include "mango/manage/mirror.h"
 #include "mango/manage/misc.h"
 #include "mango/manage/tab.h"
 #include "mango/manage/xwayland_primary.h"
@@ -1289,6 +1290,9 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
 	/* Updates xdg-output details after layout changes. */
 	xdg_output_update_all();
 
+	/* A mirror source or target may have appeared or gone. */
+	mirror_schedule_sync();
+
 #ifdef XWAYLAND
 	/* XWayland's output list may have changed (hotplug, DPMS or a config
 	 * reload). Reapply the primary output selected by the monitor rules. */
@@ -1554,6 +1558,8 @@ static void do_renderer_recreate(void *data) {
 		wlr_output_init_render(m->wlr_output, server.allocator,
 							   server.renderer);
 	}
+
+	mirror_renderer_reset();
 
 	wlr_allocator_destroy(old_alloc);
 	wlr_renderer_destroy(old_drw);

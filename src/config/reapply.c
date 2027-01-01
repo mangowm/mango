@@ -1,5 +1,6 @@
 #include "mango/config/internal.h"
 #include "mango/config/parse.h"
+#include "mango/manage/mirror.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -265,6 +266,9 @@ void reset_blur_params(void) {
 void reapply_monitor_rules(void) {
 	Monitor *m = NULL;
 	int32_t ji;
+
+	mirror_reapply_rules();
+	mirror_schedule_sync();
 
 	wl_list_for_each(m, &server.monitors, link) {
 		ConfigMonitorRule *mr = NULL;
