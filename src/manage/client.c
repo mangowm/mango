@@ -27,6 +27,7 @@
 #include "mango/overview/overview.h"
 #include "mango/switcher/switcher.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include "mango/manage/throttle.h"
 #include <fcntl.h>
 #include <scenefx/render/fx_renderer/fx_renderer.h>
 #include <scenefx/types/fx/blur_data.h>
@@ -1606,6 +1607,7 @@ void reset_fixed_rule_properties(Client *c) {
 	c->idleinhibit_when_focus = 0;
 	c->vrr_only_fullscreen = 0;
 	c->force_render = 0;
+	c->max_fps = 0;
 	c->activation_bypass = 0;
 	c->no_blur = 0;
 	c->allow_shortcuts_inhibit = SHORTCUTS_INHIBIT_ENABLE;
@@ -1641,6 +1643,7 @@ void apply_fixed_rule_properties(Client *c, const ConfigWinRule *r) {
 	APPLY_INT_PROP(c, r, idleinhibit_when_focus);
 	APPLY_INT_PROP(c, r, vrr_only_fullscreen);
 	APPLY_INT_PROP(c, r, force_render);
+	APPLY_INT_PROP(c, r, max_fps);
 	APPLY_INT_PROP(c, r, activation_bypass);
 	APPLY_INT_PROP(c, r, no_blur);
 	APPLY_INT_PROP(c, r, allow_shortcuts_inhibit);
@@ -3102,6 +3105,7 @@ static void end_xdg_popup_grab(void) {
 }
 
 void client_focus(Client *c, FocusOpts opts) {
+	throttle_update();
 	Client *last_focus_client = NULL;
 	Monitor *um = NULL;
 	Client *current =

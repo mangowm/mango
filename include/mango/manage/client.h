@@ -130,7 +130,7 @@ struct Client {
 	int32_t isfloating, stayfocused, isurgent, isfullscreen, isfakefullscreen,
 		need_float_size_reduce, isminimized, isoverlay, no_size_hint,
 		ignore_maximize, ignore_minimize, idleinhibit_when_focus,
-		vrr_only_fullscreen, force_render, activation_bypass;
+		vrr_only_fullscreen, force_render, activation_bypass, max_fps;
 	int32_t ismaximizescreen;
 	int32_t overview_backup_bw;
 	int32_t fullscreen_backup_x, fullscreen_backup_y, fullscreen_backup_w,
