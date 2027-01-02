@@ -1356,11 +1356,13 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
 		pointer_cursor_activity();
 		wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
 
-		Monitor *oldmon = server.selected_monitor;
-		set_selected_monitor(
-			monitor_at_point(server.cursor->x, server.cursor->y));
-		if (oldmon != server.selected_monitor)
-			printstatus(IPC_WATCH_MONITOR | IPC_WATCH_ALL_MONITORS);
+		if (config.sloppyfocus) {
+			Monitor *oldmon = server.selected_monitor;
+			set_selected_monitor(
+				monitor_at_point(server.cursor->x, server.cursor->y));
+			if (oldmon != server.selected_monitor)
+				printstatus(IPC_WATCH_MONITOR | IPC_WATCH_ALL_MONITORS);
+		}
 	}
 
 	/* Find the client under the pointer and send the event along. */
