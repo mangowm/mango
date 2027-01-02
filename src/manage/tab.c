@@ -229,6 +229,8 @@ static void update_tab_state(Monitor *m) {
 	}
 
 	Client *c;
+	/* tab order follows window order; stale nodes were already removed */
+	state->head = state->tail = NULL;
 	wl_list_for_each(c, &server.clients, link) {
 		if (!tab_client_in_state(m, c))
 			continue;
@@ -237,8 +239,8 @@ static void update_tab_state(Monitor *m) {
 			node = tab_node_create(state, c);
 			if (!node)
 				continue;
-			tab_node_append(state, node);
 		}
+		tab_node_append(state, node);
 	}
 }
 
