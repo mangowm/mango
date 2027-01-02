@@ -454,6 +454,12 @@ typedef struct {
 	int32_t dwindle_manual_split;
 	float dwindle_split_ratio;
 
+	/* fair layout */
+	FairLimitAxis fair_limit_axis;
+	int32_t fair_limit;
+	FairLimitAxis vertical_fair_limit_axis;
+	int32_t vertical_fair_limit;
+
 	int32_t hotarea_size;
 	BindingAction hotarea_top_left;
 	BindingAction hotarea_top_right;

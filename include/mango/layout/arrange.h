@@ -19,6 +19,13 @@ void resize_tile_dwindle(Client *gc, bool isdrag, int32_t offsetx,
 void resize_tile_grid_fair(Client *gc, bool isdrag, int32_t offsetx,
 						   int32_t offsety);
 
+/* Grid dimensions of fair (vertical_primary = false) / vertical_fair
+ * (vertical_primary = true) for n clients. The limit is applied to the
+ * screen axis it names; FAIR_LIMIT_NONE keeps the balanced ceil(sqrt(n))
+ * grid. */
+void fair_grid_dims(int32_t n, bool vertical_primary, FairLimitAxis limit_axis,
+					int32_t limit, int32_t *cols, int32_t *rows);
+
 void resize_tile_scroller(Client *gc, bool isdrag, int32_t offsetx,
 						  int32_t offsety, bool isvertical);
 

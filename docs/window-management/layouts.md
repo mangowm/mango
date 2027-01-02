@@ -116,6 +116,39 @@ dwindle_drop_simple_split=1
 
 ---
 
+## Fair Layout
+
+The Fair layout places windows in the most compact grid that fits them: the
+number of columns is `ceil(sqrt(n))` and the number of rows follows from it
+(`vertical_fair` is the same grid with the axes swapped). Columns, or rows, can
+be capped so the grid stops growing in one direction.
+
+The limit names the **screen** axis, so `cols,3` means "at most 3 columns on
+screen" in both `fair` and `vertical_fair`. Each layout has its own key and only
+one axis can be limited per layout.
+
+### Configuration
+
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| `fair_limit` | `none` | Limit for the `fair` layout: `none`, `cols,<1-99>` or `rows,<1-99>`. |
+| `vertical_fair_limit` | `none` | Limit for the `vertical_fair` layout: `none`, `cols,<1-99>` or `rows,<1-99>`. |
+
+- `cols,<n>`: the grid never gets more than `n` columns; extra windows add rows.
+- `rows,<n>`: the grid never gets more than `n` rows; extra windows add columns.
+- `none`: no limit, the balanced `ceil(sqrt(n))` grid is used.
+
+In TOML the value is a string (`fair_limit = "cols,3"`) or an array
+(`fair_limit = ["cols", 3]`).
+
+```ini
+# Example fair configuration
+fair_limit=cols,3
+vertical_fair_limit=rows,2
+```
+
+---
+
 ## Monocle Layout
 
 The Monocle layout shows a single window at a time, with the other windows on the tag stacked behind it.
